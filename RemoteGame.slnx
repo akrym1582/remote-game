@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Host/Host.csproj" />
+    <Project Path="src/IisProxy/IisProxy.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Host.Tests/Host.Tests.csproj" />
