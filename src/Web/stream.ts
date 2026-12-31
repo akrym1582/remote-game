@@ -3,13 +3,16 @@ import { codecName, packet, type Settings } from "./model";
 import { renderer } from "./render";
 import { controls } from "./input";
 export class Denied extends Error {}
-export async function post(path: string, body: unknown = {}) {
+export async function post(path: string, body: unknown = {}, signal?: AbortSignal) {
   const r = await fetch("/api/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(6000)])
+      : AbortSignal.timeout(10000),
   });
+  if (r.status >= 500 || r.status === 408) throw Error("ホスト一時応答エラー " + r.status);
   if (!r.ok)
     throw new Denied(
       (
@@ -57,10 +60,15 @@ export class Stream {
   };
   private timer = 0;
   private frames = 0;
+  private firstFrame = 0;
+  get stablePlayback() {
+    return this.frames > 1 && this.last - this.firstFrame >= 5000;
+  }
   private videoPts = 0;
   private bytes = 0;
   private sent = 0;
   private last = performance.now();
+  private lastPong = 0;
   private info: Stats = {
     decode: "N/A",
     loss: "N/A",
@@ -138,7 +146,10 @@ export class Stream {
   }
   private shown() {
     this.last = performance.now();
-    if (!this.frames++) this.ready();
+    if (!this.frames++) {
+      this.firstFrame = this.last;
+      this.ready();
+    }
   }
   private async rtc(ice: RTCIceServer[]) {
     const pc = (this.pc = new RTCPeerConnection({ iceServers: ice }));
@@ -319,7 +330,7 @@ export class Stream {
     }
     this.volume(s.volume);
     if (this.ac.signal.aborted) return;
-    const { tickets, generation, settings } = await post("start", s);
+    const { tickets, generation, settings } = await post("start", s, this.ac.signal);
     if (this.ac.signal.aborted) return;
     Object.assign(this.info, settings, { generation, audio: this.info.audio });
     const c = (this.control = this.socket("control", tickets.control));
@@ -331,14 +342,17 @@ export class Stream {
       const msg = JSON.parse(e.data);
       if (msg.error) this.error(msg.error);
       if (msg.ready) {
+        this.lastPong = performance.now();
         this.info.hid = msg.hid;
         this.input = controls(this.el, s, this.send);
       }
       if (msg.audioError) this.info.audio = "出力デバイスを確認";
       if (msg.answer)
         this.pc!.setRemoteDescription(msg.answer).catch(() => this.error("SDP 不一致"));
-      if (msg.pong !== undefined)
-        Object.assign(this.info, msg, { rtt: Math.round(performance.now() - msg.pong) });
+      if (msg.pong !== undefined) {
+        this.lastPong = performance.now();
+        Object.assign(this.info, msg, { rtt: Math.round(this.lastPong - msg.pong) });
+      }
     };
     if (tickets.video)
       this.socket("video", tickets.video).onmessage = (e) => {
@@ -357,6 +371,10 @@ export class Stream {
       lost = 0;
     this.last = performance.now();
     this.timer = window.setInterval(async () => {
+      if (this.lastPong && performance.now() - this.lastPong > 5500) {
+        this.error("制御接続が応答しません");
+        return;
+      }
       if (
         performance.now() - this.last >
         (wayland && !this.frames ? Math.max(60, s.timeout) : s.timeout) * 1000
@@ -366,6 +384,7 @@ export class Stream {
       }
       if (this.pc) {
         const report = await this.pc.getStats();
+        if (this.ac.signal.aborted) return;
         this.info.ice = this.pc.iceConnectionState;
         this.info.state = this.pc.connectionState;
         this.info.signaling = this.pc.signalingState;
@@ -426,6 +445,7 @@ export class Stream {
     }, 1000);
   }
   close() {
+    if (this.ac.signal.aborted) return;
     this.ac.abort();
     clearInterval(this.timer);
     this.input?.close();

@@ -45,6 +45,9 @@ sealed class LinuxCapture : IDisposable
 {
     readonly Ffmpeg? ffmpeg;
     readonly Stream stream;
+    readonly byte[] tag = new byte[11];
+    byte[] payload = new byte[65536];
+    readonly MemoryStream frame = new(65536);
     byte[] parameters = [];
     bool header;
     int lengthSize;
@@ -66,7 +69,8 @@ sealed class LinuxCapture : IDisposable
         stream = ffmpeg.Output;
     }
 
-    public async Task<(byte[] Data, bool Key)> Next(CancellationToken token)
+    // The caller awaits the send before Next reuses this packet.
+    public async Task<(Memory<byte> Packet, bool Key)> Next(CancellationToken token)
     {
         if (!header)
         {
@@ -76,15 +80,15 @@ sealed class LinuxCapture : IDisposable
                 throw new InvalidDataException("FLV header");
             header = true;
         }
-        var tag = new byte[11];
         while (true)
         {
             await stream.ReadExactlyAsync(tag, token);
             int size = (tag[1] << 16) | (tag[2] << 8) | tag[3];
             if (size > 4 * 1024 * 1024)
                 throw new InvalidDataException("FLV tag size");
-            var payload = new byte[size + 4];
-            await stream.ReadExactlyAsync(payload, token);
+            if (payload.Length < size + 4)
+                payload = new byte[Math.Max(size + 4, payload.Length * 2)];
+            await stream.ReadExactlyAsync(payload.AsMemory(0, size + 4), token);
             if (tag[0] != 9 || size < 5 || (payload[0] & 15) != 7)
                 continue;
             if (payload[1] == 0)
@@ -96,11 +100,12 @@ sealed class LinuxCapture : IDisposable
             else if (payload[1] == 1 && lengthSize != 0)
             {
                 bool key = payload[0] >> 4 == 1;
-                using var frame = new MemoryStream();
+                frame.SetLength(Wire.HeaderSize);
+                frame.Position = Wire.HeaderSize;
                 if (key)
                     frame.Write(parameters);
                 WriteUnits(payload.AsSpan(5, size - 5), frame, lengthSize, int.MaxValue);
-                return (frame.ToArray(), key);
+                return (frame.GetBuffer().AsMemory(0, (int)frame.Length), key);
             }
         }
     }
@@ -137,7 +142,7 @@ sealed class LinuxCapture : IDisposable
 
     public void Dispose() => ffmpeg?.Dispose();
 
-    public static async Task Sound(Func<byte[], Task> send, CancellationToken token)
+    public static async Task Sound(Func<Memory<byte>, Task> send, CancellationToken token)
     {
         using var source = new Ffmpeg("-f", "pulse", "-fragment_size", "3840", "-i", LinuxHost.Monitor ?? throw new InvalidOperationException("PulseAudio monitor required."),
             "-ac", "2", "-ar", "48000", "-f", "s16le", "-flush_packets", "1", "pipe:1");
@@ -145,14 +150,14 @@ sealed class LinuxCapture : IDisposable
         encoder.Bitrate = 96000;
         var bytes = new byte[3840];
         var pcm = new short[1920];
-        var dst = new byte[4000];
+        var dst = new byte[Wire.HeaderSize + 4000];
         while (true)
         {
             await source.Output.ReadExactlyAsync(bytes, token);
             for (int i = 0; i < pcm.Length; i++)
                 pcm[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(2 * i));
-            int size = encoder.Encode(pcm, 960, dst, dst.Length);
-            await send(dst[..size]);
+            int size = encoder.Encode(pcm, 960, dst.AsSpan(Wire.HeaderSize), 4000);
+            await send(dst.AsMemory(0, Wire.HeaderSize + size));
         }
     }
 }

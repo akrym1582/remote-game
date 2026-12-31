@@ -2,13 +2,16 @@ using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
 
-sealed class StreamRun(Settings s, int generation, Action ended)
+sealed class StreamRun(Settings s, int generation)
 {
     static readonly SemaphoreSlim exclusive = new(1);
     readonly CancellationTokenSource stop = new(TimeSpan.FromSeconds(18));
     public CancellationToken Token => stop.Token;
     public readonly Tickets Tickets = new(s.Mode, s.Audio);
-    public volatile bool Connected;
+    public const int ReconnectMs = 30000;
+    // Only this generation owns the deadline. An old capture may take time to shut down.
+    long leaseDeadline = Environment.TickCount64 + ReconnectMs;
+    public bool WithinLease => Environment.TickCount64 < Interlocked.Read(ref leaseDeadline);
     readonly TaskCompletionSource<WebSocket> video = new(TaskCreationOptions.RunContinuationsAsynchronously), audio = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly SemaphoreSlim ipc = new(1), controlWrite = new(1);
     readonly Stopwatch clock = new();
@@ -24,16 +27,18 @@ sealed class StreamRun(Settings s, int generation, Action ended)
     Process? rtc;
     public void Stop()
     {
+        Interlocked.CompareExchange(ref leaseDeadline, Environment.TickCount64 + ReconnectMs, long.MaxValue);
         stop.Cancel();
         input?.Dispose();
-        Connected = false;
     }
     async Task Notify(object obj)
     {
         await controlWrite.WaitAsync(Token);
         try
         {
-            await control.SendAsync(JsonSerializer.SerializeToUtf8Bytes(obj), WebSocketMessageType.Text, true, Token);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            deadline.CancelAfter(3000);
+            await control.SendAsync(JsonSerializer.SerializeToUtf8Bytes(obj), WebSocketMessageType.Text, true, deadline.Token);
         }
         finally { controlWrite.Release(); }
     }
@@ -100,7 +105,8 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                 input = new Broker(new PadPipe(), inputTimeout);
             else
                 throw new PlatformNotSupportedException();
-            Connected = true;
+            Interlocked.Exchange(ref leaseDeadline, long.MaxValue);
+            Token.ThrowIfCancellationRequested();
             clock.Start();
             jobs.Add(Commands());
             jobs.Add(Watch());
@@ -138,7 +144,6 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             catch { }
             rtc?.Dispose();
             exclusive.Release();
-            ended();
         }
     }
     async Task Watch()
@@ -225,7 +230,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
         while (await timer.WaitForNextTickAsync(Token))
         {
             long pts = Micros;
-            var data = cap.Next(Interlocked.Exchange(ref force, 0) != 0, quality.Mbps);
+            var data = cap.NextView(Interlocked.Exchange(ref force, 0) != 0, quality.Mbps);
             encode = (Micros - pts) / 1000d;
             if (data.Length == 0)
                 continue;
@@ -244,7 +249,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                 });
             }
             var start = Micros;
-            await Send(Wire.Pack(1, generation, ++seq, pts, 1000000 / s.Fps, cap.Key, data));
+            await Send(Wire.Pack(1, generation, ++seq, pts, 1000000 / s.Fps, cap.Key, data.Span));
             wait = (Micros - start) / 1000d;
             if (wait > 150)
                 Interlocked.Exchange(ref force, 1);
@@ -257,14 +262,17 @@ sealed class StreamRun(Settings s, int generation, Action ended)
         uint seq = 0;
         while (true)
         {
-            var (data, key) = await capture.Next(Token);
+            var (packet, key) = await capture.Next(Token);
             if (!streaming)
             {
                 if (!key) continue;
                 streaming = true;
                 await Notify(new { ready = true, hid = input!.Ready });
             }
-            await Send(Wire.Pack(1, generation, ++seq, Micros, 1000000 / s.Fps, key, data));
+            long start = Micros;
+            Wire.WriteHeader(packet.Span, 1, generation, ++seq, start, 1000000 / s.Fps, key);
+            await Send(packet);
+            wait = (Micros - start) / 1000d;
         }
     }
     async Task Sound()
@@ -276,7 +284,11 @@ sealed class StreamRun(Settings s, int generation, Action ended)
         {
             try
             {
-                Task Push(byte[] data) => Send(Wire.Pack(2, generation, ++seq, Micros, 20000, true, data));
+                Task Push(Memory<byte> packet)
+                {
+                    Wire.WriteHeader(packet.Span, 2, generation, ++seq, Micros, 20000, true);
+                    return Send(packet);
+                }
                 if (linux != null)
                     await LinuxCapture.Sound(Push, Token);
                 else
@@ -285,13 +297,13 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             catch when (!Token.IsCancellationRequested) { await Notify(new { audioError = true }); await Task.Delay(3000, Token); }
         }
     }
-    async Task Send(byte[] p)
+    async Task Send(ReadOnlyMemory<byte> p)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(1500);
         if (rtc == null)
         {
-            var socket = await (p[1] == 1 ? video : audio).Task;
+            var socket = await (p.Span[1] == 1 ? video : audio).Task;
             await socket.SendAsync(p, WebSocketMessageType.Binary, true, deadline.Token);
         }
         else

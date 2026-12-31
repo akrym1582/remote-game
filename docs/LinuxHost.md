@@ -47,6 +47,10 @@ pactl list short sources
 
 音が出ない場合はブラウザーの音声設定と、ゲームの出力先が指定したモニターに対応するかを確認します。X11 で映像が出ない場合はゲームとホストが同じ X11 DISPLAY を使い、FFmpeg に x11grab と libx264 があるかを確認します。
 
+## 通信が途切れたら
+
+「再接続」を有効にすると通信が戻ったとき自動で配信を再開します。再接続中は画面に試行回数が出ます。復旧後は「入力を開始」を押してください。Wayland の場合はホスト側の共有許可も確認します。[再接続の条件](https://github.com/akrym1582/remote-game/blob/codex/linux-host/docs/CodecAndTransport.md)
+
 ## メンテナー向けの公開手順
 
 公開するコミットを選び、Linux 用のタグを付けて push します。`v0.1.0-linux.1` は最初の検証版の例です。

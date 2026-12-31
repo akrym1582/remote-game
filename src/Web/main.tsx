@@ -249,6 +249,18 @@ function Summary({ stats }: { stats: Stats }) {
     </>
   );
 }
+function waitForNetwork(delay: number) {
+  return new Promise<void>((resolve) => {
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener("online", finish);
+      resolve();
+    }
+    const timer = window.setTimeout(finish, navigator.onLine ? delay : 25000);
+    window.addEventListener("online", finish);
+  });
+}
+
 function App() {
   const [hosts, setHosts] = useState<Record<string, string>>(() => load("hosts", {}));
   const [url, setUrl] = useState(location.origin),
@@ -305,6 +317,7 @@ function App() {
   }
   useEffect(() => {
     window.addEventListener("pagehide", () => {
+      ++epoch.current;
       session.current?.close();
       navigator.sendBeacon("/api/logout");
     });
@@ -313,7 +326,8 @@ function App() {
     const id = ++epoch.current;
     session.current?.close();
     setBusy(true);
-    let recovered = false;
+    const delays = [250, 500, 1000, 2000, 4000, 4000];
+    let failures = 0;
     let reason = "",
       played = false;
     const choices = linuxHost.current
@@ -327,8 +341,10 @@ function App() {
           audio: s.audio && linuxAudio.current,
         })
       : candidates(s);
+    const initial = [...choices];
     if (s.retry) choices.push(...choices.slice(-1));
-    for (const option of choices) {
+    while (choices.length) {
+      const option = choices.shift()!;
       let wasPlaying = false;
       if (epoch.current !== id) return;
       setStatus(reason + "  " + option.mode + " / " + option.codec + " 接続中");
@@ -338,7 +354,7 @@ function App() {
           played = true;
           wasPlaying = true;
           setBusy(false);
-          setStatus(reason);
+          setStatus("");
           setSettings(s);
           save("settings", s);
         });
@@ -353,11 +369,29 @@ function App() {
         stop(reason);
         return;
       }
-      if (wasPlaying && !recovered) {
-        recovered = true;
-        choices.splice(choices.indexOf(option) + 1, 0, { ...option });
+
+      if (played) {
+        if (wasPlaying && session.current?.stablePlayback) failures = 0;
+        if (failures >= delays.length) break;
+        if (wasPlaying) {
+          // Retry the actual working profile first, then try the other transport.
+          const alternatives = initial.filter(
+            (x) => x.mode !== option.mode && x.codec === option.codec,
+          );
+          choices.splice(0, choices.length, option, ...alternatives);
+        }
+        if (!choices.length) choices.push(option);
+        const delay = delays[failures++];
+        setStatus(reason + " ／ 再接続待ち " + failures + "/" + delays.length);
+        await waitForNetwork(delay);
+        if (epoch.current !== id) return;
+        if (!navigator.onLine) {
+          stop("ネットワーク接続を確認して再度ログインしてください");
+          return;
+        }
+        continue;
       }
-      await new Promise((r) => setTimeout(r, 750));
+      if (choices.length) await new Promise((resolve) => setTimeout(resolve, 750));
     }
     if (id !== epoch.current) return;
     if (rollback && !played) {

@@ -24,19 +24,22 @@ public sealed class Capture : IDisposable
         if (handle == 0)
             throw new InvalidOperationException("capture");
     }
-    public byte[] Next(bool force, int rate)
+    public byte[] Next(bool force, int rate) => NextView(force, rate).ToArray();
+
+    // This view is valid until the next native read.
+    internal ReadOnlyMemory<byte> NextView(bool force, int rate)
     {
         int size = Read(handle, buffer, buffer.Length, force ? 1 : 0, rate, out int key);
         if (size < 0)
             throw new IOException("desktop");
         Key = key != 0;
-        return buffer[..size];
+        return buffer.AsMemory(0, size);
     }
     public void Dispose() => Close(handle);
 }
 static class Audio
 {
-    public static async Task Pump(Func<byte[], Task> send, CancellationToken ct)
+    public static async Task Pump(Func<Memory<byte>, Task> send, CancellationToken ct)
     {
         using var source = new WasapiLoopbackCapture();
         var ring = new BufferedWaveProvider(source.WaveFormat) { BufferDuration = TimeSpan.FromMilliseconds(150), DiscardOnBufferOverflow = true };
@@ -50,7 +53,7 @@ static class Audio
         using var encoder = OpusCodecFactory.CreateEncoder(48000, 2, OpusApplication.OPUS_APPLICATION_RESTRICTED_LOWDELAY);
         encoder.Bitrate = 96000;
         var pcm = new float[1920];
-        var dst = new byte[4000];
+        var dst = new byte[Wire.HeaderSize + 4000];
         source.StartRecording();
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         while (await timer.WaitForNextTickAsync(ct))
@@ -58,8 +61,8 @@ static class Audio
             if (source.CaptureState == NAudio.CoreAudioApi.CaptureState.Stopped)
                 throw new IOException();
             samples.Read(pcm, 0, pcm.Length);
-            int n = encoder.Encode(pcm, 960, dst, dst.Length);
-            await send(dst[..n]);
+            int n = encoder.Encode(pcm, 960, dst.AsSpan(Wire.HeaderSize), 4000);
+            await send(dst.AsMemory(0, Wire.HeaderSize + n));
         }
     }
 }

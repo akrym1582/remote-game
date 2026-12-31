@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as temp:
             time.sleep(2)
             asyncio.run(asyncio.wait_for(check(ctx, post, event_log), 35))
             if os.environ.get("RG_TEST_HOST"):
-                subprocess.run(["node", "tests/linux_rtc.cjs"], input=password.encode(), check=True, timeout=45)
+                subprocess.run(["node", "tests/linux_rtc.cjs"], input=password.encode(), check=True, timeout=95)
         finally:
             for proc in procs:
                 if proc.poll() is None:
