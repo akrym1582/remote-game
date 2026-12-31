@@ -45,3 +45,7 @@ WSS 即時描画、対応ブラウザーへの RTC 映像バッファー短縮�
 ### アーキテクチャ図
 
 直接接続・IIS・App Service の構成と、WSS・WebRTC の経路を [アーキテクチャ](Architecture.md) に記載。配信ホストの Windows 要件と Linux で利用できる範囲を明記。
+
+### Linux X11 ホスト（検証ブランチ）
+
+専用 X11 セッションのキャプチャ、libx264 による H.264、PulseAudio 出力モニターの Opus、XTEST のキーボードとマウスを既存の認証付き WSS に接続。分離した Xvfb と PulseAudio で画面の復号、トーンの復号、入力イベントとタイムアウト解放を確認。実ゲーム、GPU 性能、Wayland は未検証。[手順](LinuxHost.md)

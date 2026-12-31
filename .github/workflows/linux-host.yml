@@ -1,0 +1,50 @@
+name: Linux host smoke
+on:
+  push:
+    branches: [codex/linux-host]
+  pull_request:
+    paths:
+      - 'src/Host/**'
+      - 'src/Web/**'
+      - 'tests/linux_host.py'
+      - 'tools/*LinuxHost.sh'
+      - '.github/workflows/linux-host.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xvfb xauth x11-utils pulseaudio libxtst6 libopus0
+          python3 -m venv /tmp/remote-game-venv
+          /tmp/remote-game-venv/bin/pip install websockets==16.0
+      - run: dotnet restore --locked-mode && dotnet build --no-restore && dotnet test --no-build
+      - name: X11 capture, audio and input
+        run: |
+          pulse_dir=$(mktemp -d)
+          export PULSE_SERVER="unix:$pulse_dir/server" PULSE_RUNTIME_PATH="$pulse_dir"
+          printf 'load-module module-native-protocol-unix socket=%s/server auth-anonymous=1\nload-module module-null-sink sink_name=rg_test\nset-default-sink rg_test\n' "$pulse_dir" >"$pulse_dir/config"
+          pulseaudio -n -F "$pulse_dir/config" --exit-idle-time=-1 &
+          pulse_pid=$!
+          trap 'kill "$pulse_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..50}; do
+            if test -S "$pulse_dir/server"; then break; fi
+            sleep 0.1
+          done
+          test -S "$pulse_dir/server"
+          RG_TEST_DISPOSABLE_DISPLAY=1 RemoteGamePulseMonitor=rg_test.monitor xvfb-run -a --server-num=90 -s '-screen 0 1280x720x24 -nolisten tcp' /tmp/remote-game-venv/bin/python tests/linux_host.py
+      - run: ./tools/Build-LinuxHost.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-game-linux-host
+          path: artifacts/remote-game-linux-host.tar.gz

@@ -19,6 +19,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
     double encode, wait;
     string gpu = "N/A";
     Broker? input;
+    LinuxInput? linux;
     WebSocket control = null!;
     Process? rtc;
     public void Stop()
@@ -80,9 +81,18 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                     await audio.Task.WaitAsync(Token);
             }
             Token.ThrowIfCancellationRequested();
-            if (!OperatingSystem.IsWindows())
+            if (!OperatingSystem.IsWindows() && !LinuxHost.Enabled)
                 throw new PlatformNotSupportedException();
-            input = new Broker(new PadPipe(), Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("InputTimeout"), out var ms) ? ms : 250, 100, 1000));
+            int inputTimeout = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("InputTimeout"), out var ms) ? ms : 250, 100, 1000);
+            if (LinuxHost.Enabled)
+            {
+                linux = new LinuxInput();
+                input = new Broker(linux, inputTimeout, linux);
+            }
+            else if (OperatingSystem.IsWindows())
+                input = new Broker(new PadPipe(), inputTimeout);
+            else
+                throw new PlatformNotSupportedException();
             Connected = true;
             clock.Start();
             jobs.Add(Commands());
@@ -98,7 +108,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             {
                 await Notify(new
                 {
-                    error = ex is PlatformNotSupportedException ? "Windows 対話セッションが必要です" : rtc == null && s.Mode == "RTC" ? "RTC ブリッジ起動失敗" : "画面・GPU・経路を確認してください。ロック解除後に再接続してください"
+                    error = LinuxHost.Enabled ? "X11・FFmpeg・音声モニターの設定を確認してください" : ex is PlatformNotSupportedException ? "Windows 対話セッションが必要です" : rtc == null && s.Mode == "RTC" ? "RTC ブリッジ起動失敗" : "画面・GPU・経路を確認してください。ロック解除後に再接続してください"
                 }).WaitAsync(TimeSpan.FromSeconds(1));
             }
             catch { }
@@ -179,7 +189,8 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                 continue;
             lastFeedback = now;
             stop.CancelAfter(10000);
-            quality.Feedback(msg.GetProperty("rtt").GetInt32(), Math.Max(wait > 100 ? 3 : 0, msg.GetProperty("queue").GetInt32()), msg.GetProperty("loss").GetInt32());
+            if (linux == null)
+                quality.Feedback(msg.GetProperty("rtt").GetInt32(), Math.Max(wait > 100 ? 3 : 0, msg.GetProperty("queue").GetInt32()), msg.GetProperty("loss").GetInt32());
             await Notify(new
             {
                 pong = msg.GetProperty("ping").GetDouble(),
@@ -195,6 +206,11 @@ sealed class StreamRun(Settings s, int generation, Action ended)
     long Micros => clock.Elapsed.Ticks / 10;
     async Task Frames()
     {
+        if (linux != null)
+        {
+            await LinuxFrames(linux);
+            return;
+        }
         uint seq = 0;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1d / s.Fps));
         using var cap = new Capture(s);
@@ -227,6 +243,23 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                 Interlocked.Exchange(ref force, 1);
         }
     }
+    async Task LinuxFrames(LinuxInput display)
+    {
+        using var capture = new LinuxCapture(s, display);
+        gpu = "libx264 (CPU)";
+        uint seq = 0;
+        while (true)
+        {
+            var (data, key) = await capture.Next(Token);
+            if (!streaming)
+            {
+                if (!key) continue;
+                streaming = true;
+                await Notify(new { ready = true, hid = false });
+            }
+            await Send(Wire.Pack(1, generation, ++seq, Micros, 1000000 / s.Fps, key, data));
+        }
+    }
     async Task Sound()
     {
         uint seq = 0;
@@ -234,7 +267,11 @@ sealed class StreamRun(Settings s, int generation, Action ended)
         {
             try
             {
-                await Audio.Pump(data => Send(Wire.Pack(2, generation, ++seq, Micros, 20000, true, data)), Token);
+                Task Push(byte[] data) => Send(Wire.Pack(2, generation, ++seq, Micros, 20000, true, data));
+                if (linux != null)
+                    await LinuxCapture.Sound(Push, Token);
+                else
+                    await Audio.Pump(Push, Token);
             }
             catch when (!Token.IsCancellationRequested) { await Notify(new { audioError = true }); await Task.Delay(3000, Token); }
         }

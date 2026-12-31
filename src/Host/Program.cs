@@ -133,6 +133,8 @@ app.MapPost("/api/login", (HttpContext c, Login body) =>
         });
         return Results.Ok(new
         {
+            linuxHost = LinuxHost.Enabled,
+            linuxAudio = LinuxHost.Enabled && LinuxHost.Monitor != null,
             min = 2,
             max = 30,
             heights = new[] { 720, 1080 },
@@ -165,7 +167,7 @@ app.MapPost("/api/start", (HttpContext c, Settings s) =>
     {
         if (!Own(c))
             return Results.Unauthorized();
-        if (!s.Valid)
+        if (!s.Valid || LinuxHost.Enabled && !LinuxHost.Supports(s))
             return Results.BadRequest("unsupported settings");
         var stream = active!.Replace(s, ++generation);
         return Results.Ok(new

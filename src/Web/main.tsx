@@ -265,6 +265,8 @@ function App() {
     pass = useRef<HTMLInputElement>(null);
   const session = useRef<Stream | null>(null),
     ice = useRef<RTCIceServer[]>([]),
+    linuxHost = useRef(false),
+    linuxAudio = useRef(false),
     context = useRef<AudioContext | undefined>(undefined),
     epoch = useRef(0);
   const dest = endpoint(url),
@@ -311,7 +313,19 @@ function App() {
     let recovered = false;
     let reason = "",
       played = false;
-    const choices = candidates(s);
+    const choices = linuxHost.current
+      ? [
+          {
+            ...s,
+            mode: "WSS",
+            codec: "H264",
+            display: 0,
+            pad: false,
+            auto: false,
+            audio: s.audio && linuxAudio.current,
+          },
+        ]
+      : candidates(s);
     if (s.retry) choices.push(...choices.slice(-1));
     for (const option of choices) {
       let wasPlaying = false;
@@ -369,6 +383,8 @@ function App() {
       }
       const response = await post("login", { password: pwd });
       ice.current = response.ice;
+      linuxHost.current = response.linuxHost === true;
+      linuxAudio.current = response.linuxAudio === true;
       setOnline(true);
       void connect(settings);
     } catch (e) {
@@ -431,7 +447,7 @@ function App() {
             </button>
           </nav>
           {busy && <div className="notice">{status}</div>}
-          {settings.touch && (
+          {settings.touch && !linuxHost.current && (
             <Pad
               arm={() => session.current?.input?.arm()}
               button={(i, down) => session.current?.input?.button(i, down)}
@@ -455,7 +471,7 @@ function App() {
               >
                 JSON 保存
               </a>
-              {stats.mode === "WSS" && (
+              {stats.mode === "WSS" && !linuxHost.current && (
                 <button onClick={() => connect({ ...settings, mode: "RTC" }, settings)}>
                   WebRTC 再試行
                 </button>
