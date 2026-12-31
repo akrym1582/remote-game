@@ -71,10 +71,15 @@ public sealed class LinuxPad : IGamepadBackend
         {
             if (values[i] == previous[i]) continue;
             bool button = i < Buttons.Length;
-            Check(libevdev_uinput_write_event(handle, button ? Key : Abs,
-                button ? Buttons[i] : Axes[i - Buttons.Length], values[i]));
+            if (libevdev_uinput_write_event(handle, button ? Key : Abs,
+                button ? Buttons[i] : Axes[i - Buttons.Length], values[i]) < 0)
+            {
+                Dispose();
+                return;
+            }
         }
-        Check(libevdev_uinput_write_event(handle, 0, 0, 0));
+        if (libevdev_uinput_write_event(handle, 0, 0, 0) < 0)
+            Dispose();
         values.CopyTo(previous, 0);
     }
 

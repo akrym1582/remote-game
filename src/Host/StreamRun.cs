@@ -81,8 +81,6 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                     await audio.Task.WaitAsync(Token);
             }
             Token.ThrowIfCancellationRequested();
-            if (!OperatingSystem.IsWindows() && !LinuxHost.Enabled)
-                throw new PlatformNotSupportedException();
             int inputTimeout = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("InputTimeout"), out var ms) ? ms : 250, 100, 1000);
             if (LinuxHost.Enabled)
             {

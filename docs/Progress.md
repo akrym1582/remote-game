@@ -55,3 +55,5 @@ Linux 専用タグで、X11 の統合試験と配布ビルドに成功した成�
 ### Linux の Wayland・WebRTC・仮想パッド
 
 RemoteDesktop ポータル経由の画面共有・入力、Pion の同梱と RTC / WSS の切り替え、任意の libevdev 仮想パッドを追加。Xvfb とローカル TURN で Chromium の映像再生と音声トラック受信を確認。パッドの値とニュートラル復帰を単体試験。Wayland の実デスクトップと /dev/uinput の実デバイスは未検証。
+
+Wayland 用の GStreamer パイプラインは合成映像で H.264 エンコードと復号に成功。Linux 配布アーカイブを一時フォルダーで展開し、Xvfb 上の WSS 映像・音声・入力と、ローカル TURN を使う WebRTC 映像・音声トラックを確認。デバイス切断時の仮想パッド破棄とポータル終了処理を調整し、構成図に追加。

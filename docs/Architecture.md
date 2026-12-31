@@ -1,8 +1,8 @@
 # アーキテクチャ
 
-Windows 配信ホストは対話セッションで動作します。映像取得は DXGI / D3D11、音声取得は WASAPI、キーボードとマウスは SendInput を使います。Linux は [X11 配信ホスト](LinuxHost.md) を検証中です。Linux 端末は対応ブラウザーから視聴・操作する側としても使えます。
+Windows 配信ホストは対話セッションで動作します。映像取得は DXGI / D3D11、音声取得は WASAPI、キーボードとマウスは SendInput を使います。Linux は [X11 / Wayland 配信ホスト](LinuxHost.md) を検証中です。Linux 端末は対応ブラウザーから視聴・操作する側としても使えます。
 
-## Linux X11 ホスト（検証版）
+## Linux X11 / Wayland ホスト（検証版）
 
 ```mermaid
 flowchart LR
@@ -11,6 +11,16 @@ flowchart LR
     FFmpeg["FFmpeg + libx264"]
     X11["専用 X11 セッション"]
     Pulse["PulseAudio 出力モニター"]
+    Portal["RemoteDesktop ポータル<br/>モニター選択・入力許可"]
+    GST["PipeWire + GStreamer"]
+    RTC["rtc · Pion"]
+    Pad["libevdev · /dev/uinput"]
+    Portal -->|"許可した画面"| GST
+    GST -->|"H.264"| Host
+    Host -->|"キー・ポインター"| Portal
+    Host -->|"任意の仮想パッド"| Pad
+    Host <-->|"メディア・制御"| RTC
+    RTC <-->|"WebRTC · 直接または TURN"| Browser
     X11 -->|"x11grab"| FFmpeg
     Pulse -->|"48 kHz PCM"| FFmpeg
     FFmpeg -->|"H.264 と PCM（別プロセス）"| Host

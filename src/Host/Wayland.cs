@@ -43,8 +43,16 @@ sealed class Wayland : IDesktopInput
 
     public void Dispose()
     {
-        portal.StandardInput.Close();
-        if (!portal.WaitForExit(500)) portal.Kill();
-        portal.Dispose();
+        try
+        {
+            try { portal.StandardInput.Close(); }
+            catch (IOException) { }
+            if (!portal.WaitForExit(500))
+            {
+                portal.Kill();
+                portal.WaitForExit(2000);
+            }
+        }
+        finally { portal.Dispose(); }
     }
 }
