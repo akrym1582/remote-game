@@ -302,7 +302,7 @@ export class Stream {
       this.message({ key: true });
     }
   }
-  async start(ice: RTCIceServer[], ctx?: AudioContext) {
+  async start(ice: RTCIceServer[], ctx?: AudioContext, wayland = false) {
     const s = this.s;
     if (s.mode === "WSS" && !("VideoDecoder" in window)) throw Error("WebCodecs 非対応");
     const offer = s.mode === "RTC" ? await this.rtc(ice) : null;
@@ -357,7 +357,10 @@ export class Stream {
       lost = 0;
     this.last = performance.now();
     this.timer = window.setInterval(async () => {
-      if (performance.now() - this.last > s.timeout * 1000) {
+      if (
+        performance.now() - this.last >
+        (wayland && !this.frames ? Math.max(60, s.timeout) : s.timeout) * 1000
+      ) {
         this.error("映像タイムアウト");
         return;
       }

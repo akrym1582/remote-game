@@ -1,20 +1,20 @@
-# Linux 配信ホスト（X11 検証版）
+# Linux 配信ホスト（X11 / Wayland 検証版）
 
-X11 の画面、システム音声、キーボード・マウス操作をブラウザーで使えます。映像は CPU で H.264 にエンコードし、音声は Opus に変換します。接続は HTTPS と WSS です。
+X11 または Wayland の画面、システム音声、キーボード・マウス操作をブラウザーで使えます。映像は CPU で H.264 にエンコードし、音声は Opus に変換します。接続は HTTPS と WSS を使い、WebRTC でも映像・音声とパッド入力を送れます。
 
 | 項目 | 対応範囲 |
 |---|---|
-| 映像 | X11 のルート画面。720p / 1080p、30 / 60 fps を選択。縦横比を保ちたい場合は 16:9 の X11 画面を用意 |
+| 映像 | X11 のルート画面または Wayland で選んだモニター 1 台。720p / 1080p、30 / 60 fps を選択。縦横比を保ちたい場合は 16:9 の X11 画面を用意 |
 | 音声 | PulseAudio または PipeWire の PulseAudio 互換サーバーの出力モニター。マイクは対象外 |
-| 入力 | XTEST によるキーボード・マウス。絶対・相対移動、クリック、ホイール。ブラウザーから届くキーに対応し、一部の特殊キーは未対応 |
+| 入力 | XTEST または RemoteDesktop ポータルによるキーボード・マウス。絶対・相対移動、クリック、ホイール。ブラウザーから届くキーに対応し、一部の特殊キーは未対応 |
 
-Wayland、仮想ゲームパッド、GPU エンコード、WebRTC、複数出力の個別選択、動的なビットレート制御には未対応です。ブラウザーは Linux ホストに接続すると WSS / H.264 を選びます。最初は 720p / 30 fps で試してください。GPU 実機でのゲーム動作や遅延は未測定です。
+仮想ゲームパッドは任意です。GPU エンコード、複数出力の個別配信、動的なビットレート制御には未対応です。通信方式が自動の場合は H.264 で WebRTC を試し、接続できなければ WSS に切り替えます。最初は 720p / 30 fps で試してください。GPU 実機でのゲーム動作や遅延は未測定です。
 
 ## 1. 準備する
 
 - .NET 10 ASP.NET Core Runtime、FFmpeg（x11grab、PulseAudio、libx264 対応）、X11 と XTEST のライブラリを用意します。Ubuntu / Debian では FFmpeg と libx11-6、libxtst6、pulseaudio-utils が利用できます。
-- キーボードとマウスが操作できる専用の X11 検証セッションを用意し、同じユーザーでゲームとホストを起動します。画面全体と指定した出力音声が共有されます。たとえば Xephyr の専用画面にゲームを起動できます。通常の作業デスクトップやサインイン画面は配信に使わないでください。ホストは昇格なしで起動します。
-- GitHub Releases に Linux 検証版があれば、Assets から remote-game-linux-host.tar.gz と SHA256SUMS.txt を取得し、同じフォルダーで `sha256sum -c SHA256SUMS.txt` を実行します。ブランチのビルドは GitHub Actions の Linux host ワークフローから取得できます。ソースから作る場合は .NET 10 SDK とリポジトリ指定の Node.js を用意し、ルートで ./tools/Build-LinuxHost.sh を実行します。出力は artifacts/remote-game-linux-host.tar.gz です。
+- キーボードとマウスが操作できる専用の X11 または Wayland 検証セッションを用意し、同じユーザーでゲームとホストを起動します。画面全体と指定した出力音声が共有されます。たとえば Xephyr の専用画面にゲームを起動できます。通常の作業デスクトップやサインイン画面は配信に使わないでください。ホストは昇格なしで起動します。
+- GitHub Releases に Linux 検証版があれば、Assets から remote-game-linux-host.tar.gz と SHA256SUMS.txt を取得し、同じフォルダーで `sha256sum -c SHA256SUMS.txt` を実行します。ブランチのビルドは GitHub Actions の Linux host ワークフローから取得できます。ソースから作る場合は Go 1.25.5 以降、.NET 10 SDK とリポジトリ指定の Node.js を用意し、ルートで ./tools/Build-LinuxHost.sh を実行します。出力は artifacts/remote-game-linux-host.tar.gz です。
 
 ## 2. 起動する
 
@@ -35,11 +35,17 @@ pactl list short sources
 
 別の端末からの接続は [直接接続手順](https://github.com/akrym1582/remote-game/blob/main/docs/RemoteAccess.md) の HTTPS と Origin の設定を使います。証明書と URL を接続先に合わせ、LAN や VPN 内の許可した端末だけにポートを開きます。
 
-## 3. 確認する
+## 3. Wayland・WebRTC・仮想ゲームパッドを使う
+
+- **Wayland** は GNOME や KDE など、RemoteDesktop と ScreenCast の両方に対応する xdg-desktop-portal バックエンドと PipeWire が必要です。Ubuntu 24.04 では python3-dbus、python3-gi、python3-gst-1.0、gstreamer1.0-pipewire、gstreamer1.0-plugins-good、gstreamer1.0-plugins-ugly を用意します。起動スクリプトが Wayland を検出します。接続時、ホスト側で共有するモニター 1 台を選び、キーボードとポインターの操作を許可します。配信の再作成時は再承認が必要です。許可するまで映像・音声の配信は待機します。
+- **WebRTC** は同梱の rtc を使います。UDP 50000〜50049 について、接続元を限定した通信経路を用意します。TURN を使う場合は環境変数 Ice に JSON 配列を設定し、各要素の urls は文字列の配列で渡します。キーボードとマウスは制御 WSS、パッドは DataChannel が開くとそちらを使います。
+- **仮想ゲームパッド** は libevdev2 と、専用ユーザーが書き込める /dev/uinput が必要です。許可された環境で `./Run-LinuxHost.sh --gamepad --urls=https://localhost:7443` と起動します。音声を使う場合は --gamepad の後に --audio と出力モニター名を追加します。ブラウザーのパッド設定またはタッチ操作を有効にしてください。セッション終了時にデバイスを破棄します。uinput の書き込み権限は他の入力デバイスの作成も許すため、専用ユーザーに限定してください。
+
+## 4. 確認する
 
 画面と音声を確認し、ブラウザーの「入力を開始」を押してキーボード・マウスを試します。Escape または接続終了で入力を解除します。配信を終えたらホストを終了します。
 
-音が出ない場合はブラウザーの音声設定と、ゲームの出力先が指定したモニターに対応するかを確認します。映像が出ない場合はゲームとホストが同じ X11 DISPLAY を使い、FFmpeg に x11grab と libx264 があるかを確認します。
+音が出ない場合はブラウザーの音声設定と、ゲームの出力先が指定したモニターに対応するかを確認します。X11 で映像が出ない場合はゲームとホストが同じ X11 DISPLAY を使い、FFmpeg に x11grab と libx264 があるかを確認します。
 
 ## メンテナー向けの公開手順
 

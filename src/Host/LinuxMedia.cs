@@ -6,12 +6,13 @@ using Concentus.Enums;
 static class LinuxHost
 {
     public static bool Enabled => OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("RemoteGameLinux") == "1";
+    public static bool UsesPortal => Enabled && Environment.GetEnvironmentVariable("RemoteGameWayland") == "1";
     public static string Display => Environment.GetEnvironmentVariable("DISPLAY") is { } display &&
         System.Text.RegularExpressions.Regex.IsMatch(display, @"\A:[0-9]+(?:\.[0-9]+)?\z")
         ? display : throw new InvalidOperationException("Local X11 DISPLAY required.");
     public static string? Monitor { get; } = Environment.GetEnvironmentVariable("RemoteGamePulseMonitor") is { } monitor &&
         monitor.EndsWith(".monitor", StringComparison.Ordinal) ? monitor : null;
-    public static bool Supports(Settings s) => s.Mode == "WSS" && s.Codec == "H264" && s.Display == 0 && (!s.Audio || Monitor != null);
+    public static bool Supports(Settings s) => s.Mode is "WSS" or "RTC" && s.Codec == "H264" && s.Display == 0 && (!s.Audio || Monitor != null);
 }
 
 sealed class Ffmpeg : IDisposable
@@ -42,24 +43,31 @@ sealed class Ffmpeg : IDisposable
 
 sealed class LinuxCapture : IDisposable
 {
-    readonly Ffmpeg ffmpeg;
+    readonly Ffmpeg? ffmpeg;
+    readonly Stream stream;
     byte[] parameters = [];
     bool header;
     int lengthSize;
 
-    public LinuxCapture(Settings s, LinuxInput input)
+    public LinuxCapture(Settings s, IDesktopInput desktop)
     {
+        if (desktop is Wayland portal)
+        {
+            stream = portal.Output;
+            return;
+        }
+        var input = (LinuxInput)desktop;
         ffmpeg = new("-f", "x11grab", "-framerate", s.Fps.ToString(), "-video_size",
             $"{input.Width}x{input.Height}", "-i", LinuxHost.Display, "-an",
             "-vf", $"scale={s.Height * 16 / 9}:{s.Height},setsar=1", "-pix_fmt", "yuv420p",
             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-threads", "4",
             "-b:v", $"{s.Target}M", "-maxrate", $"{s.Target}M", "-bufsize", $"{s.Target * 250}k",
             "-g", Math.Max(1, s.Fps / 2).ToString(), "-flush_packets", "1", "-f", "flv", "-flvflags", "no_duration_filesize", "pipe:1");
+        stream = ffmpeg.Output;
     }
 
     public async Task<(byte[] Data, bool Key)> Next(CancellationToken token)
     {
-        var stream = ffmpeg.Output;
         if (!header)
         {
             var file = new byte[13];
@@ -127,7 +135,7 @@ sealed class LinuxCapture : IDisposable
         return data;
     }
 
-    public void Dispose() => ffmpeg.Dispose();
+    public void Dispose() => ffmpeg?.Dispose();
 
     public static async Task Sound(Func<byte[], Task> send, CancellationToken token)
     {

@@ -19,7 +19,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
     double encode, wait;
     string gpu = "N/A";
     Broker? input;
-    LinuxInput? linux;
+    IDesktopInput? linux;
     WebSocket control = null!;
     Process? rtc;
     public void Stop()
@@ -57,7 +57,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             if (s.Mode == "RTC")
             {
                 var offer = JsonSerializer.Deserialize<JsonElement>(await Wire.Receive(ws, 65536, Token));
-                rtc = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "rtc.exe")) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true })!;
+                rtc = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsLinux() ? "rtc" : "rtc.exe")) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true })!;
                 var config = JsonSerializer.Serialize(new
                 {
                     offer,
@@ -86,8 +86,17 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             int inputTimeout = Math.Clamp(int.TryParse(Environment.GetEnvironmentVariable("InputTimeout"), out var ms) ? ms : 250, 100, 1000);
             if (LinuxHost.Enabled)
             {
-                linux = new LinuxInput();
-                input = new Broker(linux, inputTimeout, linux);
+                var pad = new LinuxPad();
+                try
+                {
+                    linux = LinuxHost.UsesPortal ? new Wayland(s) : new LinuxInput();
+                    input = new Broker(pad, inputTimeout, linux);
+                }
+                catch
+                {
+                    pad.Dispose();
+                    throw;
+                }
             }
             else if (OperatingSystem.IsWindows())
                 input = new Broker(new PadPipe(), inputTimeout);
@@ -108,7 +117,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             {
                 await Notify(new
                 {
-                    error = LinuxHost.Enabled ? "X11・FFmpeg・音声モニターの設定を確認してください" : ex is PlatformNotSupportedException ? "Windows 対話セッションが必要です" : rtc == null && s.Mode == "RTC" ? "RTC ブリッジ起動失敗" : "画面・GPU・経路を確認してください。ロック解除後に再接続してください"
+                    error = LinuxHost.Enabled ? "画面共有の許可・配信ツール・入力デバイスを確認してください" : ex is PlatformNotSupportedException ? "Windows 対話セッションが必要です" : rtc == null && s.Mode == "RTC" ? "RTC ブリッジ起動失敗" : "画面・GPU・経路を確認してください。ロック解除後に再接続してください"
                 }).WaitAsync(TimeSpan.FromSeconds(1));
             }
             catch { }
@@ -243,7 +252,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
                 Interlocked.Exchange(ref force, 1);
         }
     }
-    async Task LinuxFrames(LinuxInput display)
+    async Task LinuxFrames(IDesktopInput display)
     {
         using var capture = new LinuxCapture(s, display);
         gpu = "libx264 (CPU)";
@@ -255,7 +264,7 @@ sealed class StreamRun(Settings s, int generation, Action ended)
             {
                 if (!key) continue;
                 streaming = true;
-                await Notify(new { ready = true, hid = false });
+                await Notify(new { ready = true, hid = input!.Ready });
             }
             await Send(Wire.Pack(1, generation, ++seq, Micros, 1000000 / s.Fps, key, data));
         }
@@ -263,6 +272,8 @@ sealed class StreamRun(Settings s, int generation, Action ended)
     async Task Sound()
     {
         uint seq = 0;
+        while (LinuxHost.UsesPortal && !streaming)
+            await Task.Delay(20, Token);
         while (!Token.IsCancellationRequested)
         {
             try

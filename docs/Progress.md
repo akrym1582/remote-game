@@ -51,3 +51,7 @@ WSS 即時描画、対応ブラウザーへの RTC 映像バッファー短縮�
 専用 X11 セッションのキャプチャ、libx264 による H.264、PulseAudio 出力モニターの Opus、XTEST のキーボードとマウスを既存の認証付き WSS に接続。分離した Xvfb と PulseAudio で画面の復号、トーンの復号、入力イベントとタイムアウト解放を確認。実ゲーム、GPU 性能、Wayland は未検証。[手順](LinuxHost.md)
 
 Linux 専用タグで、X11 の統合試験と配布ビルドに成功した成果物を GitHub のプレリリースへ公開する CI を追加。[公開手順](LinuxHost.md#メンテナー向けの公開手順)
+
+### Linux の Wayland・WebRTC・仮想パッド
+
+RemoteDesktop ポータル経由の画面共有・入力、Pion の同梱と RTC / WSS の切り替え、任意の libevdev 仮想パッドを追加。Xvfb とローカル TURN で Chromium の映像再生と音声トラック受信を確認。パッドの値とニュートラル復帰を単体試験。Wayland の実デスクトップと /dev/uinput の実デバイスは未検証。

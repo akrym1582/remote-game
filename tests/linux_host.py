@@ -13,7 +13,7 @@ import tempfile
 import time
 from websockets.asyncio.client import connect
 
-HOST = Path("src/Host/bin/Debug/net10.0/Host.dll").resolve()
+HOST = Path(os.getenv("RG_TEST_HOST", "src/Host/bin/Debug/net10.0/Host.dll")).resolve()
 ORIGIN = "https://localhost:17443"
 assert os.environ.get("RG_TEST_DISPOSABLE_DISPLAY") == "1"
 assert os.environ["RemoteGamePulseMonitor"] == "rg_test.monitor"
@@ -24,7 +24,7 @@ async def check(ctx, post, event_log):
     assert login["linuxHost"] and login["linuxAudio"]
     settings = dict(mode="WSS", codec="H264", height=720, fps=30, min=2,
                     target=4, max=6, auto=False, audio=True, display=0)
-    post("start", settings | {"mode": "RTC"}, 400, session)
+    post("start", settings | {"codec": "H265"}, 400, session)
     stream, _ = post("start", settings, 200, session)
     def socket(role):
         return connect(f"wss://localhost:17443/api/ws/{role}", ssl=ctx,
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as temp:
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
                     "-out", "cert.pem", "-keyout", "key.pem"], cwd=root, check=True, stderr=subprocess.DEVNULL)
     ctx = ssl.create_default_context(cafile=str(root/"cert.pem"))
-    env = dict(os.environ, XDG_DATA_HOME=temp, RemoteGameLinux="1", Origin=ORIGIN,
+    env = dict(os.environ, XDG_DATA_HOME=temp, RemoteGameLinux="1", RTC_LOCAL_TEST="1", Origin=ORIGIN,
                ASPNETCORE_URLS=ORIGIN, ASPNETCORE_Kestrel__Certificates__Default__Path=str(root/"cert.pem"),
                ASPNETCORE_Kestrel__Certificates__Default__KeyPath=str(root/"key.pem"))
     password = secrets.token_urlsafe(24)
@@ -100,13 +100,21 @@ with tempfile.TemporaryDirectory() as temp:
     with event_log.open("w") as log:
         procs = []
         try:
-            procs.append(subprocess.Popen(["dotnet", str(HOST)], env=env, cwd=root))
+            if os.environ.get("RG_TEST_HOST"):
+                relay = subprocess.Popen(["src/Rtc/relay"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                procs.append(relay)
+                server = json.loads(relay.stdout.readline())
+                server["urls"] = [server["urls"]]
+                env["Ice"] = json.dumps([server])
+            procs.append(subprocess.Popen(["dotnet", str(HOST)], env=env, cwd=HOST.parent))
             procs.append(subprocess.Popen(["stdbuf", "-oL", "xev", "-root", "-event", "keyboard", "-event", "mouse"], stdout=log))
             procs.append(subprocess.Popen(["ffmpeg", "-v", "error", "-re", "-f", "lavfi",
                                            "-i", "sine=frequency=440:sample_rate=48000",
                                            "-f", "pulse", "rg_test"]))
             time.sleep(2)
             asyncio.run(asyncio.wait_for(check(ctx, post, event_log), 35))
+            if os.environ.get("RG_TEST_HOST"):
+                subprocess.run(["node", "tests/linux_rtc.cjs"], input=password.encode(), check=True, timeout=45)
         finally:
             for proc in procs:
                 if proc.poll() is None:

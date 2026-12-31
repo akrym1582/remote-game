@@ -134,6 +134,9 @@ app.MapPost("/api/login", (HttpContext c, Login body) =>
         return Results.Ok(new
         {
             linuxHost = LinuxHost.Enabled,
+            linuxRtc = LinuxHost.Enabled && File.Exists(Path.Combine(AppContext.BaseDirectory, "rtc")),
+            linuxPad = LinuxHost.Enabled && Environment.GetEnvironmentVariable("RemoteGamePad") == "1",
+            wayland = LinuxHost.UsesPortal,
             linuxAudio = LinuxHost.Enabled && LinuxHost.Monitor != null,
             min = 2,
             max = 30,

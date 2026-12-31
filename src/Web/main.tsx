@@ -266,6 +266,9 @@ function App() {
   const session = useRef<Stream | null>(null),
     ice = useRef<RTCIceServer[]>([]),
     linuxHost = useRef(false),
+    linuxRtc = useRef(false),
+    linuxPad = useRef(false),
+    wayland = useRef(false),
     linuxAudio = useRef(false),
     context = useRef<AudioContext | undefined>(undefined),
     epoch = useRef(0);
@@ -314,17 +317,15 @@ function App() {
     let reason = "",
       played = false;
     const choices = linuxHost.current
-      ? [
-          {
-            ...s,
-            mode: "WSS",
-            codec: "H264",
-            display: 0,
-            pad: false,
-            auto: false,
-            audio: s.audio && linuxAudio.current,
-          },
-        ]
+      ? candidates({
+          ...s,
+          mode: linuxRtc.current ? s.mode : "WSS",
+          codec: "H264",
+          display: 0,
+          pad: linuxPad.current && s.pad,
+          auto: false,
+          audio: s.audio && linuxAudio.current,
+        })
       : candidates(s);
     if (s.retry) choices.push(...choices.slice(-1));
     for (const option of choices) {
@@ -342,7 +343,7 @@ function App() {
           save("settings", s);
         });
         session.current = stream;
-        stream.start(ice.current, context.current).catch(resolve);
+        stream.start(ice.current, context.current, wayland.current).catch(resolve);
       });
       if (epoch.current !== id) return;
       session.current?.close();
@@ -384,6 +385,9 @@ function App() {
       const response = await post("login", { password: pwd });
       ice.current = response.ice;
       linuxHost.current = response.linuxHost === true;
+      linuxRtc.current = response.linuxRtc === true;
+      linuxPad.current = response.linuxPad === true;
+      wayland.current = response.wayland === true;
       linuxAudio.current = response.linuxAudio === true;
       setOnline(true);
       void connect(settings);
@@ -447,7 +451,7 @@ function App() {
             </button>
           </nav>
           {busy && <div className="notice">{status}</div>}
-          {settings.touch && !linuxHost.current && (
+          {settings.touch && (!linuxHost.current || linuxPad.current) && (
             <Pad
               arm={() => session.current?.input?.arm()}
               button={(i, down) => session.current?.input?.button(i, down)}
@@ -462,7 +466,11 @@ function App() {
                 <pre>{JSON.stringify(stats, null, 2)}</pre>
               </details>
               {stats.hid === false && (
-                <p>パッド未接続。署名済みドライバーと pad-broker の起動を確認してください。</p>
+                <p>
+                  {linuxHost.current
+                    ? "仮想パッドを使うにはホストで --gamepad を指定してください。"
+                    : "パッド未接続。署名済みドライバーと pad-broker の起動を確認してください。"}
+                </p>
               )}
               <p>通信量は概算です。Azure 課金量と異なります。</p>
               <a
@@ -471,7 +479,7 @@ function App() {
               >
                 JSON 保存
               </a>
-              {stats.mode === "WSS" && !linuxHost.current && (
+              {stats.mode === "WSS" && (!linuxHost.current || linuxRtc.current) && (
                 <button onClick={() => connect({ ...settings, mode: "RTC" }, settings)}>
                   WebRTC 再試行
                 </button>
@@ -504,7 +512,7 @@ function App() {
                 <br />
                 接続する<span>.</span>
               </h1>
-              <p>ブラウザから Windows PC を操作</p>
+              <p>ブラウザからゲームホストを操作</p>
             </div>
             <form
               onSubmit={(e) => {

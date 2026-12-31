@@ -8,6 +8,8 @@ test -f src/Web/dist/index.html
 mkdir -p artifacts
 stage=$(mktemp -d "$PWD/artifacts/linux-host.XXXXXXXX")
 dotnet publish src/Host -c Release --no-self-contained -p:UseAppHost=false -p:RestoreLockedMode=true -o "$stage"
+(cd src/Rtc && go test ./... && CGO_ENABLED=0 go build -trimpath -o "$stage/rtc" .)
+cp src/Host/wayland.py "$stage/"
 mkdir -p "$stage/wwwroot"
 cp -R src/Web/dist/. "$stage/wwwroot/"
 cp LICENSE THIRD_PARTY_NOTICES.md docs/LinuxHost.md tools/Run-LinuxHost.sh "$stage/"

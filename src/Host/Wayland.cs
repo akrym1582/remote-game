@@ -1,0 +1,50 @@
+using System.Diagnostics;
+
+sealed class Wayland : IDesktopInput
+{
+    readonly Process portal;
+    public Stream Output => portal.StandardOutput.BaseStream;
+
+    public Wayland(Settings settings)
+    {
+        var start = new ProcessStartInfo("/usr/bin/python3")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            ArgumentList = { Path.Combine(AppContext.BaseDirectory, "wayland.py"),
+                settings.Height.ToString(), settings.Fps.ToString(), settings.Target.ToString() }
+        };
+        portal = Process.Start(start) ?? throw new IOException("RemoteDesktop portal");
+    }
+
+    void Send(string message)
+    {
+        try { portal.StandardInput.WriteLine(message); }
+        catch (IOException) { /* Pipe closed when permission was revoked. */ }
+    }
+
+    public void Button(byte code, bool down)
+    {
+        int pressed = down ? 1 : 0;
+        if (code < 3)
+            Send($"button {272 + code} {pressed}");
+        else
+        {
+            uint symbol = LinuxInput.Symbol(code);
+            if (symbol != 0) Send($"key {symbol} {pressed}");
+        }
+    }
+
+    public void Move(int x, int y, bool relative) =>
+        Send(relative ? $"move {(short)x} {(short)y}" : $"absolute {x} {y}");
+
+    public void Scroll(bool up) => Send(up ? "scroll -1" : "scroll 1");
+
+    public void Dispose()
+    {
+        portal.StandardInput.Close();
+        if (!portal.WaitForExit(500)) portal.Kill();
+        portal.Dispose();
+    }
+}

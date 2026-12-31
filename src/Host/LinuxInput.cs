@@ -7,7 +7,7 @@ interface IDesktopInput : IDisposable
     void Scroll(bool up);
 }
 
-sealed class LinuxInput : IDesktopInput, IGamepadBackend
+sealed class LinuxInput : IDesktopInput
 {
     const string X11 = "libX11.so.6", Xtst = "libXtst.so.6";
     [DllImport(X11)] static extern int XInitThreads();
@@ -30,7 +30,7 @@ sealed class LinuxInput : IDesktopInput, IGamepadBackend
     readonly Dictionary<byte, byte> held = [];
     public int Width { get; }
     public int Height { get; }
-    public bool Ready => false;
+
 
     public LinuxInput()
     {
@@ -72,7 +72,7 @@ sealed class LinuxInput : IDesktopInput, IGamepadBackend
         XFlush(display);
     }
 
-    static uint Symbol(byte key) => key switch
+    internal static uint Symbol(byte key) => key switch
     {
         >= 65 and <= 90 => (uint)(key + 32),
         >= 48 and <= 57 => key,
@@ -104,6 +104,6 @@ sealed class LinuxInput : IDesktopInput, IGamepadBackend
         XFlush(display);
     }
 
-    public void Write(byte[] report) { }
+
     public void Dispose() => XCloseDisplay(display);
 }

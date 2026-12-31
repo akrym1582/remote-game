@@ -8,6 +8,9 @@ on:
       - 'src/Host/**'
       - 'src/Web/**'
       - 'tests/linux_host.py'
+      - 'tests/linux_rtc.cjs'
+      - 'tests/wayland_pipeline.py'
+      - 'src/Rtc/**'
       - 'tools/*LinuxHost.sh'
       - '.github/workflows/linux-host.yml'
 permissions:
@@ -23,15 +26,26 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/Rtc/go.mod
+          cache-dependency-path: src/Rtc/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
       - run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb xauth x11-utils pulseaudio libxtst6 libopus0
+          sudo apt-get install -y ffmpeg xvfb xauth x11-utils pulseaudio libxtst6 libopus0 libevdev2 python3-gi python3-dbus python3-gst-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
           python3 -m venv /tmp/remote-game-venv
           /tmp/remote-game-venv/bin/pip install websockets==16.0
       - run: dotnet restore --locked-mode && dotnet build --no-restore && dotnet test --no-build
+      - name: Wayland encoder with a synthetic video source
+        run: |
+          /usr/bin/python3 tests/wayland_pipeline.py > "$RUNNER_TEMP/wayland.flv"
+          ffmpeg -v error -xerror -i "$RUNNER_TEMP/wayland.flv" -frames:v 1 -f null -
+      - run: ./tools/Build-LinuxHost.sh
+      - run: go build -o relay testdata/relay.go
+        working-directory: src/Rtc
       - name: X11 capture, audio and input
         run: |
           pulse_dir=$(mktemp -d)
@@ -45,12 +59,17 @@ jobs:
             sleep 0.1
           done
           test -S "$pulse_dir/server"
+          mkdir "$RUNNER_TEMP/host"
+          tar -xzf artifacts/remote-game-linux-host.tar.gz -C "$RUNNER_TEMP/host"
+          export RG_TEST_HOST="$RUNNER_TEMP/host/Host.dll"
+          export CHROMIUM=$(command -v google-chrome)
           RG_TEST_DISPOSABLE_DISPLAY=1 RemoteGamePulseMonitor=rg_test.monitor xvfb-run -a --server-num=90 -s '-screen 0 1280x720x24 -nolisten tcp' /tmp/remote-game-venv/bin/python tests/linux_host.py
-      - run: ./tools/Build-LinuxHost.sh
       - name: Verify and checksum the archive
         working-directory: artifacts
         run: |
           tar -tzf remote-game-linux-host.tar.gz > linux-host-files.txt
+          grep -Fx './rtc' linux-host-files.txt
+          grep -Fx './wayland.py' linux-host-files.txt
           grep -Fx './Host.dll' linux-host-files.txt
           grep -Fx './Run-LinuxHost.sh' linux-host-files.txt
           grep -Fx './wwwroot/index.html' linux-host-files.txt
@@ -88,5 +107,5 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           gh release create "$RELEASE_TAG" remote-game-linux-host.tar.gz SHA256SUMS.txt \
             --verify-tag --prerelease --latest=false \
-            --title "Remote Game $RELEASE_TAG (Linux X11)" \
-            --notes "Linux X11 検証版。[導入手順](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/LinuxHost.md) を参照してください。"
+            --title "Remote Game $RELEASE_TAG (Linux X11 / Wayland)" \
+            --notes "Linux X11 / Wayland 検証版。[導入手順](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/LinuxHost.md) を参照してください。"

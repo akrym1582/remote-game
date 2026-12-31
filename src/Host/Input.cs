@@ -173,8 +173,12 @@ public sealed class Broker : IDisposable
             if (closed)
                 return;
             closed = true;
-            Release();
-            pad.Dispose();
+            try { Release(); }
+            finally
+            {
+                pad.Dispose();
+                desktop?.Dispose();
+            }
         }
     }
 }
