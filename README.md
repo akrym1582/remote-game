@@ -2,9 +2,9 @@
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
-> **IIS 検証ブランチ**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。Windows 配布版 v0.1.0-alpha.2 には IIS 対応が含まれていません。
+> **IIS 検証版**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。Windows 配布版 v0.1.0-alpha.2 には IIS 対応が含まれていません。
 
-Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側の Windows PC を「ホスト」と呼びます。
+Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側を「ホスト」と呼びます。配信ホストは Windows 専用です。Linux は対応ブラウザーを使う操作端末や開発・テスト環境として利用できます。接続の全体像は [アーキテクチャ図](docs/Architecture.md) にまとめています。
 
 **[Windows 版をダウンロード（v0.1.0-alpha.2・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.2/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 
@@ -76,6 +76,6 @@ $env:ASPNETCORE_URLS = $env:Origin
 
 ## 遅延を抑えるには
 
-v0.1.0-alpha.2 では設定の「安定性優先」をオフにすると、WSS は復号後すぐに描画処理へ渡し、WebRTC は対応ブラウザーで映像の受信バッファーを短くするよう要求します。初期設定はオフです。映像のカクつきが増えたらオンに戻してください。タッチパッドのボタンはどちらでも押したときと離したときに送信します。
+**初期設定は低遅延モード（「安定性優先」オフ）です。** WSS は復号後すぐに描画処理へ渡し、WebRTC は対応ブラウザーで映像の受信バッファーを短くするよう要求します。ブラウザーに保存済みの設定があれば優先されます。映像のカクつきが増えたら「安定性優先」をオンにしてください。タッチパッドのボタンはどちらでも押したときと離したときに送信します。
 
 旧版から更新する場合は、直接接続では Host.exe を終了して新しい ZIP を別フォルダーに展開し、そちらから起動してください。App Service 経由では新しい remote-game-appservice.zip を再デプロイします。更新後はブラウザーを再読み込みしてください。[測定方法と結果](docs/Benchmark.md)

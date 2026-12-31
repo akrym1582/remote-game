@@ -2,6 +2,8 @@
 
 ブラウザー → Windows App Service（Entra ID 認証・管理画面・ゲーム画面・YARP）→ VNet 内の Windows VM（Host.exe、HTTPS 7444）。VM 停止中も管理画面を開けます。既存の直接接続・IIS は別の起動方法として残ります。1 台の Host.exe は同時に 1 つの公開 URL に対応します。
 
+[接続構成と通信経路の図](Architecture.md)
+
 ## 1. ダウンロード
 
 [App Service 検証版](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.2) から次のファイルを取得します。

@@ -1,6 +1,8 @@
 # IIS 経由で接続する（検証版）
 
-この手順は codex/iis-hosting ブランチ専用です。公開済み v0.1.0-alpha.1 の Host.exe には内部接続モードがありません。IIS と配信ホストを同じ Windows PC に置きます。
+IIS 対応を含むソースからビルドします。Windows 配布版 v0.1.0-alpha.2 の Host.exe には IIS 用の内部接続モードがありません。IIS と配信ホストを同じ Windows PC に置きます。
+
+[接続構成と通信経路の図](Architecture.md)
 
 ブラウザ → IIS（HTTPS 443）→ .NET 10 YARP → ログイン中の Host.exe（HTTPS localhost:7444）
 
@@ -8,7 +10,7 @@ IIS が受け持つのは HTTPS、WebSocket と WebRTC の接続準備です。�
 
 ## 1. 検証用 PC の準備
 
-- [開発環境](EnvironmentSetup.md) に従い、このブランチから PowerShell 7.3 以上で ./tools/Build-All.ps1 と ./tools/Build-IIS.ps1 を実行します。artifacts/host と artifacts/iis を混ぜないでください。
+- [開発環境](EnvironmentSetup.md) に従い、リポジトリの main から PowerShell 7.3 以上で ./tools/Build-All.ps1 と ./tools/Build-IIS.ps1 を実行します。artifacts/host と artifacts/iis を混ぜないでください。
 - Windows の機能から IIS と WebSocket プロトコル、IIS 管理スクリプトおよびツールを有効にします。続いて [.NET 10 Hosting Bundle](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) をインストールします。先に Bundle が入っていた場合は IIS 有効化後に修復します。必要な再起動は他サイトへの影響を確認してから行います。
 - ホスト名と一致する、端末が信頼するサーバー証明書を「ローカル コンピューター → 個人」に登録します。以下の game.example.com はご自身の名前に変更してください。VPN など信頼する接続元だけに TCP 443 を許可し、7444 は外部に公開しません。
 

@@ -1,11 +1,69 @@
-# 実行境界
+# アーキテクチャ
+
+配信ホストは **Windows の対話セッション専用**です。映像取得は DXGI / D3D11、音声取得は WASAPI、キーボードとマウスは SendInput を使います。Linux では開発、認証・プロキシの試験、ブラウザー試験ができます。Linux のゲーム画面・音声の配信と入力制御には未対応です。Linux 端末は対応ブラウザーから視聴・操作する側として使えます。
+
+## 接続構成
+
+ホストの起動方法は、直接接続、同一 PC の IIS、Azure App Service 経由のいずれかを選びます。
+
+```mermaid
+flowchart LR
+    Browser["操作端末のブラウザー"]
+    Direct["Windows PC<br/>Host.exe"]
+    subgraph IISHost["同じ Windows PC"]
+        IIS["IIS + YARP"]
+        Local["Host.exe"]
+    end
+    App["Windows App Service<br/>Entra ID・Web UI・YARP"]
+    VM["Windows VM<br/>Host.exe"]
+    ARM["Azure Resource Manager<br/>VM の状態・起動・割り当て解除"]
+
+    Browser <-->|"直接接続 · HTTPS / WSS · TCP 7443"| Direct
+    Browser <-->|"IIS 経由 · HTTPS / WSS · TCP 443"| IIS
+    IIS <-->|"HTTPS / WSS · localhost:7444"| Local
+    Browser <-->|"App Service 経由 · HTTPS / WSS · TCP 443"| App
+    App <-->|"VNet · HTTPS / WSS · プライベート IPv4:7444"| VM
+    App -->|"マネージド ID · 任意設定"| ARM
+    ARM -->|"設定した VM 1 台の電源管理"| VM
+```
+
+App Service の管理画面は VM が停止中でも利用できます。VM 起動後は Windows の対話ログインと Host.exe の起動が必要です。
+
+[直接接続](RemoteAccess.md) ・ [IIS](IIS.md) ・ [App Service](AppService.md)
+
+## 映像・音声と入力の経路
+
+```mermaid
+flowchart LR
+    Browser["操作端末のブラウザー"]
+    Entry["HTTPS / WSS の入口<br/>直接・IIS・App Service"]
+    subgraph Windows["Windows の対話セッション"]
+        Host["Host.exe<br/>認証・配信・入力制御"]
+        RTC["rtc.exe<br/>Pion WebRTC"]
+        Game["ゲームとデスクトップ"]
+    end
+    TURN["TURN<br/>中継が必要な場合"]
+
+    Browser <-->|"HTTPS API・制御 WSS・WebRTC シグナリング"| Entry
+    Entry <-->|"API と WSS · WSS モードでは映像・音声も転送"| Host
+    Game -->|"画面・音声の取得"| Host
+    Host -->|"キーボード・マウス・パッド入力"| Game
+    Host <-->|"匿名パイプ · 圧縮済みメディア・SDP・パッド"| RTC
+    RTC <-->|"WebRTC 直接 · 映像・音声・パッド"| Browser
+    RTC <-->|"WebRTC 中継"| TURN
+    TURN <-->|"WebRTC 中継"| Browser
+```
+
+WebRTC のメディアとパッド用 DataChannel は直接通信または TURN を使います。キーボード・マウスは制御 WSS を使います。IIS と App Service が中継する範囲は HTTPS と WSS です。
+
+## 実行境界
 
 Kestrel は静的 UI、認証、ストリームの世代と単回券を管理します。操作者は 1 人です。世代の変更で旧 CancellationToken を停止し、プロセス単位の SemaphoreSlim で映像と入力の二重起動を抑えます。C# StreamRun が受信、音声、映像、監視を別タスクで処理します。ホストは Windows の通常の対話ユーザーとして動かします。
 
 - RemoteMedia.dll は FFmpeg ddagrab で DXGI の画面とポインターを取り出します。フレームの D3D11 デバイスから ID3D11VideoProcessor を作り、NV12 SDR BT.709 に変換して同じデバイスの AMF/NVENC に渡します。CPU へ戻すのは圧縮済みバイト列です。ドライバー内部のコピーは未計測です。画面モードは変更しません。
 - NAudio の WASAPI loopback から 48 kHz ステレオに変換し、Concentus で 20 ms の Opus にします。無音時はゼロ補充し、停止時は再初期化します。マルチチャンネルは未対応です。
 - RTC は匿名パイプで rtc.exe にフレームを送り、応答 SDP、PLI、パッドを受け取ります。Pion が ICE、DTLS、SRTP、RTP、RTCP、SCTP を処理します。WSS は映像・音声・制御を分離し、送信完了まで次の映像取得を待ちます。各送信の期限は 1.5 秒です。
-- UI と独立した Stream が復号・統計・入力を処理します。RTC は video、WSS は WebCodecs から rAF ごとに最新フレームを WebGL2 へ渡します。Worker へは一度に 1 枚だけ転送し、失敗時は新しい Canvas の 2D 描画へ切り替えます。AudioWorklet は最大 5 パケットを保持します。
+- UI と独立した Stream が復号・統計・入力を処理します。RTC は video、WSS は WebCodecs で復号し、通常はすぐに描画処理へ渡します。「安定性優先」では rAF ごとに最新フレームを渡します。Worker へは一度に 1 枚だけ転送し、失敗時は新しい Canvas の 2D 描画へ切り替えます。AudioWorklet は最大 5 パケットを保持します。
 - Broker はパッドをローカルの名前付きパイプ経由で専用プロセスに送り、キー・マウスは SendInput に限定します。カーネルは HID だけを扱います。
 
 [選定理由](adr/0001-media.md) ・ [通信と画質](CodecAndTransport.md)
