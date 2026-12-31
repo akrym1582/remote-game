@@ -1,0 +1,23 @@
+# Phase 1〜4 の進捗
+
+現在は開発版です。Windows 実機の検収条件は満たしていません。Azure の作成・起動・設定変更、証明書購入、ドライバー導入は行っていません。
+
+|Phase|実装済み|ビルド・自動確認|実機検証済み|残作業・ブロッカー|
+|---|---|---|---|---|
+|1|DXGI ddagrab、カーソル、D3D11 NV12、FFmpeg AMF/NVENC、WASAPI/Opus、診断コマンド|Linux から x64 DLL と .NET ホストを発行。PE の 4 エクスポートと FFmpeg 依存を確認|なし|Windows GPU、出力デバイス、実 DLL でのロード、GPU 上限・プロファイル照会、ロック・画面変更の検証。IddCx 独自実装なし|
+|2|HTTPS 認証、1 操作者、単回券、3 WS、Pion 子プロセス、React UI、WebCodecs、WebGL2 Worker、Canvas2D、AudioWorklet、各種入力|Linux Kestrel 認証、合成 AV1/H.264 表示、音声パケット、パッド、Esc 解除、保存と復元|Linux Chromium のみ合成試験|HEVC 対応端末、実音声、Windows/Android、実ネットワーク、セッション全体の E2E、GPU 障害時の復帰|
+|3|KMDF/VHF、INF、専用パイプ、SendInput、Godot プローブ|C#、Fake レポートとタイムアウト。WDK はビルド未実施|なし|WDK、正式署名、VID/PID、導入・削除、SDL3 と実機の軸対応|
+|4|方式別 codec 順序、固定設定、キーフレーム要求、再接続、帯域調整、統計、JSON|候補順、輻輳テスト、RTC 無映像時の WSS 開始、描画切替|Linux Chromium 合成試験のみ|実 UDP 遮断、30 分、端末比較、入力遅延、品質と P95 測定|
+
+## ローカル結果
+
+- .NET 10 の locked restore、build、xUnit 6 件、Kestrel の実 HTTPS 認証・拒否・競合・失効・試行制限に成功。テストランナーに一時ディレクトリに関する通知があります。
+- Vite+ の check、TypeScript、4 件の単体試験、build 成功。Lucide の use client 指示をバンドル時に無視する警告があります。
+- Playwright 6 件成功、HEVC 2 件 skip。Go テストとモジュール検証、CMake/CTest のレイアウト 1 件成功。NuGet と npm の監査で照会時の既知脆弱性は検出されませんでした。OS、ドライバー、Go、FFmpeg 全体の安全性を保証するものではありません。
+- Windows 版は Linux クロスビルドの未署名成果物です。Host.exe、rtc.exe、RemoteMedia.dll、wwwroot を含みます。FFmpeg 8 shared と ASP.NET Core Runtime 10 x64 は別途必要です。ドライバーパッケージは含みません。
+
+## 制限
+
+- 画面番号は既定 GPU 上の出力です。絶対マウスは主画面を想定します。異なる縦横比、複数画面、HDR、アダプター間コピーの保証はありません。画面喪失時は接続を作り直します。仮想画面が必要なヘッドレス構成は未完です。
+- GPU 能力は試行による判定です。設定は 720p/1080p、30/60 fps、2〜30 Mbps に限定しています。解像度・FPS の自動低下、OS 別のキーボード再割り当て、長時間ドリフト補正、直接の GPU コピー・処理時間計測は残っています。
+- ホストと実際の端末を接続する試験、Windows/WDK ビルド、署名、実測手順は [検証表](TestMatrix.md) と [環境準備](EnvironmentSetup.md) を参照してください。

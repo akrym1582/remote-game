@@ -1,0 +1,624 @@
+import { useState, useRef, useEffect, type PointerEvent } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  ArrowRight,
+  Bookmark,
+  ChevronDown,
+  Gamepad2,
+  Globe,
+  KeyRound,
+  Maximize,
+  Monitor,
+  Power,
+  Settings2,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-react";
+import { defaults, presets, valid, candidates, endpoint, type Settings } from "./model";
+import { buttons, sticks } from "./input";
+import { Stream, post, Denied, type Stats } from "./stream";
+import "./style.css";
+
+function load<T>(name: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem("rg.1." + name) ?? "null") ?? initial;
+  } catch {
+    return initial;
+  }
+}
+function save(name: string, value: unknown) {
+  localStorage.setItem("rg.1." + name, JSON.stringify(value));
+}
+function Pad({ arm }: { arm: () => void }) {
+  function stick(i: number, e: PointerEvent<HTMLButtonElement>) {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    sticks[i] = (2 * (e.clientX - r.x)) / r.width - 1;
+    sticks[i + 1] = (2 * (e.clientY - r.y)) / r.height - 1;
+  }
+  return (
+    <div className="pad">
+      {[0, 1].map((side) => (
+        <section key={side}>
+          {[
+            "A",
+            "B",
+            "X",
+            "Y",
+            "LB",
+            "RB",
+            "LT",
+            "RT",
+            "Select",
+            "Start",
+            "L3",
+            "R3",
+            "↑",
+            "↓",
+            "←",
+            "→",
+          ].map(
+            (name, i) =>
+              (i < 4 ? 1 : i >= 12 ? 0 : i % 2) === side && (
+                <button
+                  key={name}
+                  onPointerDown={(e) => {
+                    arm();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    buttons.set(i, 1);
+                  }}
+                  onLostPointerCapture={() => buttons.delete(i)}
+                >
+                  {name}
+                </button>
+              ),
+          )}
+          <button
+            className="stick"
+            onPointerDown={(e) => {
+              arm();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              stick(side * 2, e);
+            }}
+            onPointerMove={(e) => stick(side * 2, e)}
+            onLostPointerCapture={() => {
+              sticks[side * 2] = sticks[side * 2 + 1] = 0;
+            }}
+          >
+            {side ? "R" : "L"}
+          </button>
+        </section>
+      ))}
+    </div>
+  );
+}
+function Config({
+  s,
+  set,
+  apply,
+  close,
+}: {
+  s: Settings;
+  set: (s: Settings) => void;
+  apply: () => void;
+  close: () => void;
+}) {
+  function field(
+    k: keyof Settings,
+    label: string,
+    items?: (string | number)[],
+    min = 0,
+    max = 100,
+    step = 1,
+  ) {
+    const val = s[k],
+      change = (v: unknown) => set({ ...s, [k]: v });
+    return (
+      <label key={k}>
+        {label}
+        {items ? (
+          <select
+            value={String(val)}
+            onChange={(e) => change(typeof val === "number" ? +e.target.value : e.target.value)}
+          >
+            {items.map((i) => (
+              <option key={i} value={i}>
+                {(
+                  {
+                    RTC: "WebRTC",
+                    WSS: "WebSocket",
+                    H265: "HEVC",
+                    H264: "H.264",
+                    contain: "全体を表示",
+                    cover: "拡大",
+                  } as Record<string, string>
+                )[i] ?? i}
+              </option>
+            ))}
+          </select>
+        ) : typeof val === "boolean" ? (
+          <input type="checkbox" checked={val} onChange={(e) => change(e.target.checked)} />
+        ) : (
+          <input
+            value={val}
+            type={typeof val === "number" ? "number" : "text"}
+            min={min}
+            max={max}
+            step={step}
+            onChange={(e) => change(typeof val === "number" ? +e.target.value : e.target.value)}
+          />
+        )}
+      </label>
+    );
+  }
+  return (
+    <div className="shade">
+      <aside>
+        <header>
+          <h2>配信設定</h2>
+          <button onClick={close}>
+            <X />
+          </button>
+        </header>
+        <div className="choices">
+          {Object.entries(presets).map(([name, p]) => (
+            <button
+              key={name}
+              className={
+                Object.entries(p).every(([k, v]) => s[k as keyof Settings] === v) ? "selected" : ""
+              }
+              onClick={() => set({ ...s, ...p })}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <h3>映像と帯域</h3>
+        {field("display", "画面番号", undefined, 0, 7)}
+        {field("height", "解像度 (p)", [720, 1080])}
+        {field("fps", "FPS", [30, 60])}
+        {field("codec", "コーデック", ["自動", "AV1", "H265", "H264"])}
+        {field("mode", "通信方式", ["自動", "RTC", "WSS"])}
+        {field("auto", "帯域の自動調整")}
+        {field("min", "最小 Mbps", undefined, 2, 30)}
+        {field("target", "目標 Mbps", undefined, 2, 30)}
+        {field("max", "最大 Mbps", undefined, 2, 30)}
+        <p>
+          {valid(s)
+            ? "目標値で約 " + (s.target * 0.45).toFixed(2) + " GB / 時（映像のみ）"
+            : "2 ≤ 最小 ≤ 目標 ≤ 最大 ≤ 30"}
+        </p>
+        {field("renderer", "WSS 描画", ["自動", "WebGL2", "Canvas2D"])}
+        {field("fit", "画面表示", ["contain", "cover"])}
+        {field("stable", "安定性優先")}
+        {field("retry", "再接続")}
+        {field("timeout", "映像待機 (秒)", undefined, 5, 60)}
+        <h3>音声と操作</h3>
+        {field("audio", "音声受信")}
+        {field("volume", "音量 (%)")}
+        {field("touch", "タッチ操作")}
+        {field("pad", "物理ゲームパッド")}
+        {field("mapping", "ボタン番号順")}
+        {field("scale", "スティック感度", undefined, 0.1, 3, 0.1)}
+        {field("dead", "デッドゾーン", undefined, 0, 0.9, 0.01)}
+        {field("relative", "相対マウス")}
+        {field("sensitivity", "マウス感度", undefined, 0.1, 4, 0.1)}
+        <p>汎用 HID 使用。XInput 専用ゲームは非対応の場合があります。</p>
+        <footer>
+          <button onClick={() => set(defaults)}>初期化</button>
+          <button
+            className="primary"
+            disabled={
+              !valid(s) || s.volume < 0 || s.volume > 100 || s.timeout < 5 || s.timeout > 60
+            }
+            onClick={apply}
+          >
+            設定を適用
+          </button>
+        </footer>
+      </aside>
+    </div>
+  );
+}
+function Summary({ stats }: { stats: Stats }) {
+  const metric = (name: string, unit: string) =>
+    typeof stats[name] === "number" ? Number(stats[name]).toFixed(1) + " " + unit : "N/A";
+  return (
+    <>
+      <h3>
+        {stats.mode === "RTC" ? "WebRTC" : "WebSocket"}　{stats.codec}　{stats.height}p
+      </h3>
+      <div className="metrics">
+        {[
+          ["描画", metric("renderFPS", "fps")],
+          ["受信", metric("receiveMbps", "Mbps")],
+          ["応答", metric("rtt", "ms")],
+          ["通信量の目安", metric("GBhour", "GB/時")],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <p>{k}</p>
+            <b>{v}</b>
+          </div>
+        ))}
+      </div>
+      <p>
+        {stats.renderer} ・ {stats.audio} ・ {stats.route}
+      </p>
+    </>
+  );
+}
+function App() {
+  const [hosts, setHosts] = useState<Record<string, string>>(() => load("hosts", {}));
+  const [url, setUrl] = useState(location.origin),
+    [name, setName] = useState(hosts[location.origin] ?? "");
+  const [draft, setDraft] = useState<Settings>(() => ({ ...defaults, ...load("settings", {}) }));
+  const [settings, setSettings] = useState(draft);
+  const [panel, setPanel] = useState(false),
+    [show, setShow] = useState(false),
+    [online, setOnline] = useState(false),
+    [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(""),
+    [stats, setStats] = useState<Stats>({});
+  const screen = useRef<HTMLDivElement>(null),
+    pass = useRef<HTMLInputElement>(null);
+  const session = useRef<Stream | null>(null),
+    ice = useRef<RTCIceServer[]>([]),
+    context = useRef<AudioContext | undefined>(undefined),
+    epoch = useRef(0);
+  const dest = endpoint(url),
+    local = dest === location.origin;
+  const editing = useRef("");
+  function update(remove = false) {
+    const next = { ...hosts };
+    delete next[editing.current || dest];
+    if (!remove) {
+      next[dest] = name.trim() || new URL(dest).host;
+      editing.current = "";
+    } else {
+      editing.current = "";
+      setName("");
+      setUrl(location.origin);
+    }
+    setHosts(next);
+    save("hosts", next);
+  }
+  function stop(reason = "") {
+    ++epoch.current;
+    session.current?.close();
+    session.current = null;
+    void context.current?.close();
+    context.current = undefined;
+    setOnline(false);
+    setBusy(false);
+    setStatus(reason);
+    setStats({});
+    setShow(false);
+    setPanel(false);
+    void post("logout").catch(() => {});
+  }
+  useEffect(() => {
+    window.addEventListener("pagehide", () => {
+      session.current?.close();
+      navigator.sendBeacon("/api/logout");
+    });
+  }, []);
+  async function connect(s: Settings, rollback?: Settings) {
+    const id = ++epoch.current;
+    session.current?.close();
+    setBusy(true);
+    let recovered = false;
+    let reason = "",
+      played = false;
+    const choices = candidates(s);
+    if (s.retry) choices.push(...choices.slice(-1));
+    for (const option of choices) {
+      let wasPlaying = false;
+      if (epoch.current !== id) return;
+      setStatus(reason + "  " + option.mode + " / " + option.codec + " 接続中");
+      const err = await new Promise<Error>((resolve) => {
+        const stream = new Stream(screen.current!, option, setStats, resolve, () => {
+          if (epoch.current !== id) return;
+          played = true;
+          wasPlaying = true;
+          setBusy(false);
+          setStatus(reason);
+          setSettings(s);
+          save("settings", s);
+        });
+        session.current = stream;
+        stream.start(ice.current, context.current).catch(resolve);
+      });
+      if (epoch.current !== id) return;
+      session.current?.close();
+      setBusy(true);
+      reason = option.mode + " " + option.codec + " ・ " + err.message;
+      if (err instanceof Denied || (wasPlaying && !s.retry)) {
+        stop(reason);
+        return;
+      }
+      if (wasPlaying && !recovered) {
+        recovered = true;
+        choices.splice(choices.indexOf(option) + 1, 0, { ...option });
+      }
+      await new Promise((r) => setTimeout(r, 750));
+    }
+    if (id !== epoch.current) return;
+    if (rollback && !played) {
+      setDraft(rollback);
+      void connect(rollback);
+      return;
+    }
+    stop(reason + " ／ 設定・画面・GPU を確認してください");
+  }
+  async function login() {
+    if (!dest) return;
+    if (!local) {
+      location.assign(dest);
+      return;
+    }
+    setBusy(true);
+    setStatus("認証中");
+    const pwd = pass.current!.value;
+    pass.current!.value = "";
+    try {
+      if (window.AudioContext) {
+        context.current = new AudioContext({ sampleRate: 48000 });
+        void context.current.resume();
+      }
+      const response = await post("login", { password: pwd });
+      ice.current = response.ice;
+      setOnline(true);
+      void connect(settings);
+    } catch (e) {
+      void context.current?.close();
+      setBusy(false);
+      setStatus(
+        e instanceof Denied ? e.message : "到達できません。URL と TLS 証明書を確認してください",
+      );
+    }
+  }
+  const config = () => {
+    session.current?.input?.release();
+    setDraft(settings);
+    setPanel(true);
+  };
+  return (
+    <main>
+      <div
+        className="screen"
+        ref={screen}
+        style={{ display: online ? "block" : "none", "--fit": settings.fit } as React.CSSProperties}
+      />
+      {online ? (
+        <>
+          <nav>
+            <button title="入力を開始" onClick={() => session.current?.input?.arm()}>
+              <Gamepad2 />
+              {stats.armed ? "Esc で解除" : "操作"}
+            </button>
+            <button title="入力停止" onClick={() => session.current?.input?.release()}>
+              停止
+            </button>
+            <input
+              aria-label="音量"
+              type="range"
+              value={settings.volume}
+              onChange={(e) => {
+                session.current?.volume(+e.target.value);
+                setSettings({ ...settings, volume: +e.target.value });
+              }}
+            />
+            <button
+              title="全画面"
+              onClick={() =>
+                document.fullscreenElement
+                  ? document.exitFullscreen()
+                  : document.documentElement.requestFullscreen()
+              }
+            >
+              <Maximize />
+            </button>
+            <button title="統計" onClick={() => setShow(!show)}>
+              <Activity />
+            </button>
+            <button onClick={config}>
+              <Settings2 />
+            </button>
+            <button title="切断" onClick={() => stop()}>
+              <Power />
+            </button>
+          </nav>
+          {busy && <div className="notice">{status}</div>}
+          {settings.touch && <Pad arm={() => session.current?.input?.arm()} />}
+          {show && (
+            <div className="stats">
+              {status}
+              <Summary stats={stats} />
+              <details>
+                <summary>詳細データ</summary>
+                <pre>{JSON.stringify(stats, null, 2)}</pre>
+              </details>
+              {stats.hid === false && (
+                <p>パッド未接続。署名済みドライバーと pad-broker の起動を確認してください。</p>
+              )}
+              <p>通信量は概算です。Azure 課金量と異なります。</p>
+              <a
+                href={"data:application/json," + encodeURIComponent(JSON.stringify(stats))}
+                download="remote-game.json"
+              >
+                JSON 保存
+              </a>
+              {stats.mode === "WSS" && (
+                <button onClick={() => connect({ ...settings, mode: "RTC" }, settings)}>
+                  WebRTC 再試行
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="lobby">
+          <header>
+            <strong>
+              <span className="logo">
+                <Gamepad2 />
+              </span>
+              Remote Game
+            </strong>
+            <button onClick={config}>
+              <Settings2 />
+              設定
+            </button>
+          </header>
+          <article>
+            <div className="art">
+              <div className="badge">
+                <span />
+                REMOTE PLAY
+              </div>
+              <h1>
+                ゲームに
+                <br />
+                接続する<span>.</span>
+              </h1>
+              <p>ブラウザから Windows PC を操作</p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void login();
+              }}
+            >
+              <h2>
+                <Monitor />
+                接続先
+              </h2>
+              <label>
+                接続先名 <small>任意</small>
+              </label>
+              <div className="row">
+                <input
+                  aria-label="接続先名"
+                  placeholder="マイ PC"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <button type="button" title="保存" disabled={!dest} onClick={() => update()}>
+                  <Bookmark />
+                  保存
+                </button>
+              </div>
+              <label>ホスト URL</label>
+              <div className="box">
+                <Globe />
+                <input
+                  aria-label="ホスト URL"
+                  type="url"
+                  required
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (pass.current) pass.current.value = "";
+                  }}
+                />
+              </div>
+              {!dest && <p>HTTPS のホストとポートを入力してください</p>}
+              {Object.keys(hosts).length > 0 && (
+                <div className="row">
+                  <select
+                    aria-label="保存済み"
+                    value={hosts[dest] ? dest : ""}
+                    onChange={(e) => {
+                      editing.current = e.target.value;
+                      setUrl(e.target.value);
+                      setName(hosts[e.target.value]);
+                    }}
+                  >
+                    <option value="" disabled>
+                      保存済みから選択
+                    </option>
+                    {Object.entries(hosts).map(([u, n]) => (
+                      <option value={u} key={u}>
+                        {n} ・ {u}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!hosts[dest]}
+                    title="削除"
+                    onClick={() => update(true)}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              )}
+              {local ? (
+                <>
+                  <label>パスワード</label>
+                  <div className="box">
+                    <KeyRound />
+                    <input
+                      aria-label="パスワード"
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                      ref={pass}
+                      placeholder="ホストのパスワード"
+                    />
+                  </div>
+                </>
+              ) : (
+                <p>移動先の URL を確認してから認証してください。</p>
+              )}
+              <button type="button" className="summary" onClick={config}>
+                <Settings2 />
+                {settings.height}p　{settings.fps} fps ・
+                {settings.mode === "自動" ? "通信方式 自動" : settings.mode}
+                <ChevronDown />
+              </button>
+              <button className="primary" disabled={busy || !dest}>
+                {busy ? "認証中" : local ? "接続する" : "ホストへ移動"}
+                <ArrowRight />
+              </button>
+              {status && <p role="alert">{status}</p>}
+              <p className="hint">
+                <ShieldCheck />
+                接続先一覧はこのサイト内だけに保存されます
+              </p>
+            </form>
+          </article>
+        </div>
+      )}
+      {panel && (
+        <Config
+          s={draft}
+          set={setDraft}
+          close={() => setPanel(false)}
+          apply={() => {
+            setPanel(false);
+            const localOnly = Object.keys(draft).every(
+              (key) =>
+                ["volume", "fit", "touch", "renderer"].includes(key) ||
+                draft[key as keyof Settings] === settings[key as keyof Settings],
+            );
+            if (online && localOnly) {
+              session.current?.volume(draft.volume);
+              session.current?.input?.fit(draft.fit);
+              if (settings.renderer !== draft.renderer) session.current?.display(draft.renderer);
+              setSettings(draft);
+              save("settings", draft);
+            } else if (online) void connect(draft, settings);
+            else {
+              save("settings", draft);
+              setSettings(draft);
+            }
+          }}
+        />
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
