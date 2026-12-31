@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/AppService/VmControl.cs" Link="VmControl.cs" />
     <ProjectReference Include="..\..\src\Host\Host.csproj" />
   </ItemGroup>
 
