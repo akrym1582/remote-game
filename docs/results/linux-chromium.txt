@@ -1,0 +1,132 @@
+
+Running 8 tests using 1 worker
+
+(node:19243) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 browser.spec.ts:18:1 › host and profile persistence (3.2s)
+WSS AV1 {
+  "decode": 13.399999999906868,
+  "loss": "N/A",
+  "gpu": "N/A",
+  "route": "N/A",
+  "audio": "Opus",
+  "rtt": 0,
+  "drops": 6,
+  "renderer": "WebGL2 Worker",
+  "mode": "WSS",
+  "codec": "AV1",
+  "generation": 1,
+  "hid": false,
+  "profile": "av01.0.00M.08",
+  "audioFrames": 29,
+  "avDeltaMs": -19.994,
+  "underruns": 6,
+  "audioQueue": 2,
+  "renderFPS": 11,
+  "bytes": 29722,
+  "receiveMbps": 0.237776,
+  "GBhour": 0.1069992,
+  "GBmonth": 77.039424,
+  "inputHz": 0,
+  "pad": false,
+  "armed": false,
+  "queue": 0
+}
+  ✓  2 browser.spec.ts:40:5 › WSS AV1 (6.6s)
+RTC AV1 {
+  "decode": 3.623269230769231,
+  "loss": 0,
+  "gpu": "N/A",
+  "route": "TURN",
+  "audio": "Opus",
+  "rtt": 0,
+  "drops": 0,
+  "renderer": "video compositor",
+  "mode": "RTC",
+  "codec": "AV1",
+  "generation": 1,
+  "hid": false,
+  "ice": "connected",
+  "state": "connected",
+  "signaling": "stable",
+  "candidates": 3,
+  "remote": 6,
+  "jitter": 2,
+  "profile": "video/AV1",
+  "renderFPS": 23,
+  "bytes": 38785,
+  "receiveMbps": 0.31028,
+  "GBhour": 0.139626,
+  "GBmonth": 100.53072,
+  "inputHz": 0,
+  "pad": false,
+  "armed": false,
+  "queue": 0
+}
+  ✓  3 browser.spec.ts:40:5 › RTC AV1 (4.5s)
+WSS H264 {
+  "decode": 0.9000000001396984,
+  "loss": "N/A",
+  "gpu": "N/A",
+  "route": "N/A",
+  "audio": "Opus",
+  "rtt": 0,
+  "drops": 6,
+  "renderer": "WebGL2 Worker",
+  "mode": "WSS",
+  "codec": "H264",
+  "generation": 1,
+  "hid": false,
+  "profile": "avc1.42c00d",
+  "audioFrames": 40,
+  "avDeltaMs": -33.325,
+  "underruns": 4,
+  "audioQueue": 2,
+  "renderFPS": 18,
+  "bytes": 101912,
+  "receiveMbps": 0.815296,
+  "GBhour": 0.3668832,
+  "GBmonth": 264.155904,
+  "inputHz": 0,
+  "pad": false,
+  "armed": false,
+  "queue": 0
+}
+  ✓  4 browser.spec.ts:40:5 › WSS H264 (4.7s)
+RTC H264 {
+  "decode": 0.4991481481481481,
+  "loss": 0,
+  "gpu": "N/A",
+  "route": "TURN",
+  "audio": "Opus",
+  "rtt": 0,
+  "drops": 0,
+  "renderer": "video compositor",
+  "mode": "RTC",
+  "codec": "H264",
+  "generation": 1,
+  "hid": false,
+  "ice": "connected",
+  "state": "connected",
+  "signaling": "stable",
+  "candidates": 3,
+  "remote": 6,
+  "jitter": 3,
+  "profile": "video/H264",
+  "renderFPS": 27,
+  "bytes": 103815,
+  "receiveMbps": 0.83052,
+  "GBhour": 0.373734,
+  "GBmonth": 269.08848,
+  "inputHz": 0,
+  "pad": false,
+  "armed": false,
+  "queue": 0
+}
+  ✓  5 browser.spec.ts:40:5 › RTC H264 (3.8s)
+  -  6 browser.spec.ts:40:5 › WSS H265
+  -  7 browser.spec.ts:40:5 › RTC H265
+  ✓  8 browser.spec.ts:204:1 › RTC no media falls back to WSS once with the same codec (8.5s)
+
+  2 skipped
+  6 passed (37.3s)

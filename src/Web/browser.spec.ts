@@ -1,0 +1,235 @@
+import { test, expect } from "@playwright/test";
+import { join } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+test.beforeEach(async ({ page }) => {
+  await page.context().route("https://game.test/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const headers = {
+      "Content-Security-Policy":
+        "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://game.test; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    };
+    return path.startsWith("/api/")
+      ? route.fulfill({ status: 401 })
+      : route.fulfill({ headers, path: join("dist", path === "/" ? "index.html" : path) });
+  });
+  await page.goto("https://game.test");
+});
+test("host and profile persistence", async ({ page }) => {
+  await page.screenshot({ path: "../../artifacts/login.png" });
+  await page.getByLabel("接続先名").fill("desk");
+  await page.getByTitle("保存", { exact: true }).click();
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByText("低帯域").click();
+  await page.getByText("設定を適用").click();
+  await page.reload();
+  await expect(page.getByText(/720p/)).toBeVisible();
+  await expect(page.getByLabel("接続先名")).toHaveValue("desk");
+  await page.getByTitle("削除").click();
+  await page.getByLabel("パスワード").fill("not-a-real-secret");
+  await page.getByRole("button", { name: "接続する" }).click();
+  await expect(page.getByRole("alert")).toContainText("認証失敗");
+  expect(JSON.stringify(await page.context().storageState())).not.toContain("not-a-real-secret");
+  await page.getByLabel("ホスト URL").fill("https://other.test");
+  await expect(page.getByLabel("パスワード")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
+});
+for (const codec of ["AV1", "H264", "H265"])
+  for (const mode of ["WSS", "RTC"]) {
+    test(mode + " " + codec, async ({ page }) => {
+      test.skip(!process.env.MEDIA_TEST);
+      const available = await page.evaluate(
+        ({ codec, mode }) =>
+          mode === "RTC"
+            ? RTCRtpReceiver.getCapabilities("video")?.codecs.some(
+                (c) => c.mimeType.toUpperCase() === "VIDEO/" + codec,
+              )
+            : VideoDecoder.isConfigSupported({
+                codec:
+                  codec === "H265"
+                    ? "hev1.1.6.L93.B0"
+                    : codec === "AV1"
+                      ? "av01.0.05M.08"
+                      : "avc1.42e01f",
+              }).then((v) => v.supported),
+        { codec, mode },
+      );
+      test.skip(!available, "receiver unsupported");
+      const data = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=30",
+        "-frames:v",
+        "1",
+        "-c:v",
+        codec === "H264" ? "libx264" : codec === "AV1" ? "libaom-av1" : "libx265",
+        ...(codec === "H264"
+          ? ["-profile:v", "baseline"]
+          : codec === "H265"
+            ? ["-x265-params", "pools=1:log-level=error"]
+            : ["-cpu-used", "8"]),
+        "-f",
+        codec === "H264" ? "h264" : codec === "AV1" ? "obu" : "hevc",
+        "pipe:1",
+      ]);
+      const b = Buffer.alloc(28 + data.length);
+      b[0] = 1;
+      b[1] = 1;
+      b[2] = 1;
+      b[4] = 1;
+      b.writeUInt32LE(33333, 20);
+      b.writeUInt32LE(data.length, 24);
+      data.copy(b, 28);
+      const rtc =
+        mode === "RTC"
+          ? spawn("../Rtc/rtc", { env: { ...process.env, RTC_LOCAL_TEST: "1" } })
+          : undefined;
+      const relay = rtc ? spawn("../Rtc/relay") : undefined;
+      let pad = false,
+        released = false,
+        audioTimer: NodeJS.Timeout | undefined;
+      let timer: NodeJS.Timeout | undefined,
+        seq = 0;
+      const pump = (send: (v: Buffer) => void) => {
+        timer = setInterval(() => {
+          b.writeUInt32LE(++seq, 8);
+          b.writeUInt32LE(33333 * seq, 12);
+          send(b);
+        }, 33);
+      };
+      try {
+        const ice = relay
+          ? [
+              await new Promise((resolve, reject) => {
+                relay.stdout.once("data", (data) => resolve(JSON.parse(data)));
+                relay.once("exit", () => reject(Error("relay failed")));
+              }),
+            ]
+          : [];
+        await page.route("**/api/login", (r) => r.fulfill({ json: { ice } }));
+        await page.route("**/api/start", (r) =>
+          r.fulfill({
+            json: {
+              tickets: { control: "c", video: rtc ? undefined : "v", audio: rtc ? undefined : "a" },
+              generation: 1,
+              settings: { mode, codec },
+            },
+          }),
+        );
+        function silence(send: (data: Buffer) => void) {
+          let i = 0;
+          audioTimer = setInterval(() => {
+            const packet = Buffer.alloc(31);
+            packet.set([1, 2, 1, 0, 1]);
+            packet.writeUInt32LE(++i, 8);
+            packet.writeUInt32LE(i * 20000, 12);
+            packet.writeUInt32LE(20000, 20);
+            packet.writeUInt32LE(3, 24);
+            packet.set([0xfc, 0xff, 0xfe], 28);
+            send(packet);
+          }, 20);
+        }
+        await page.routeWebSocket("**/api/ws/audio", (ws) =>
+          ws.onMessage(() => silence((data) => ws.send(data))),
+        );
+        await page.routeWebSocket("**/api/ws/video", (ws) =>
+          ws.onMessage(() => pump((v) => ws.send(v))),
+        );
+        await page.routeWebSocket("**/api/ws/control", (ws) => {
+          if (rtc)
+            createInterface({ input: rtc.stdout }).on("line", (line) => {
+              if (JSON.parse(line).pad) pad = true;
+              if (JSON.parse(line).answer) {
+                ws.send(line);
+                pump((v) => rtc.stdin.write(v));
+                silence((data) => rtc.stdin.write(data));
+              }
+            });
+          ws.onMessage((m) => {
+            if (typeof m !== "string") {
+              if (!rtc && m.length === 28) pad = true;
+              if (m[1] === 0) released = true;
+              return;
+            }
+            if (m === "c") ws.send('{"ready":true,"hid":false}');
+            else if (typeof m === "string" && JSON.parse(m).sdp)
+              rtc?.stdin.write(JSON.stringify({ offer: JSON.parse(m), codec, audio: true }) + "\n");
+          });
+        });
+        await page.evaluate(
+          ({ mode, codec }) =>
+            localStorage.setItem(
+              "rg.1.settings",
+              JSON.stringify({ mode, codec, audio: true, retry: false }),
+            ),
+          { mode, codec },
+        );
+        await page.reload();
+        await page.getByLabel("パスワード").fill("fixture");
+        await page.getByRole("button", { name: "接続する" }).click();
+        await page.getByTitle("統計").click();
+
+        await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/, { timeout: 12000 });
+        await page.getByTitle("入力を開始").click();
+        await expect.poll(() => pad).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect.poll(() => released).toBe(true);
+        if (!rtc) await expect(page.locator("pre")).toContainText(/"audioFrames": [1-9]/);
+        console.log(mode, codec, await page.locator("pre").innerText());
+        if (mode === "WSS") {
+          await page.getByTitle("統計").click();
+          await page.locator("nav button").nth(4).click();
+          await page
+            .locator("label")
+            .filter({ hasText: "WSS 描画" })
+            .locator("select")
+            .selectOption("Canvas2D");
+          await page.getByText("設定を適用").click();
+          await page.getByTitle("統計").click();
+          await expect(page.locator("pre")).toContainText("Canvas2D");
+          await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/);
+        }
+      } finally {
+        clearInterval(timer);
+        clearInterval(audioTimer);
+        rtc?.kill();
+        relay?.kill();
+      }
+    });
+  }
+test("RTC no media falls back to WSS once with the same codec", async ({ page }) => {
+  const history: string[] = [];
+  await page.route("**/api/login", (route) => route.fulfill({ json: { ice: [] } }));
+  await page.route("**/api/start", (route) => {
+    const { mode, codec } = route.request().postDataJSON();
+    history.push(mode + codec);
+    return route.fulfill({
+      json: {
+        generation: history.length,
+        settings: { mode, codec },
+        tickets: { control: "c", video: mode === "WSS" ? "v" : undefined },
+      },
+    });
+  });
+  await page.routeWebSocket("**/api/ws/control", (ws) =>
+    ws.onMessage((m) => {
+      if (m === "c") ws.send('{"ready":true,"hid":false}');
+    }),
+  );
+  await page.routeWebSocket("**/api/ws/video", () => {});
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "rg.1.settings",
+      JSON.stringify({ codec: "AV1", timeout: 5, audio: false }),
+    ),
+  );
+  await page.reload();
+  await page.getByLabel("パスワード").fill("fixture");
+  await page.getByRole("button", { name: "接続する" }).click();
+  await expect.poll(() => history, { timeout: 16000 }).toEqual(["RTCAV1", "WSSAV1"]);
+  await page.getByTitle("切断").click();
+});

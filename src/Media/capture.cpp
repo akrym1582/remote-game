@@ -1,0 +1,231 @@
+#define NOMINMAX
+#include "layout.h"
+#include <d3d11.h>
+#include <memory>
+#include <string>
+#include <windows.h>
+#include <wrl/client.h>
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavfilter/avfilter.h>
+#include <libavfilter/buffersink.h>
+#include <libavutil/hwcontext_d3d11va.h>
+#include <libavutil/opt.h>
+}
+using Microsoft::WRL::ComPtr;
+static void check(int hr) {
+  if (hr < 0)
+    throw hr;
+}
+struct Session {
+  AVFilterGraph *graph = avfilter_graph_alloc();
+  AVFilterContext *sink = nullptr;
+  AVFrame *src = av_frame_alloc(), *dst = av_frame_alloc();
+  AVPacket *packet = av_packet_alloc();
+  AVCodecContext *encoder = nullptr;
+  AVBufferRef *pool = nullptr;
+  ComPtr<ID3D11VideoDevice> video;
+  ComPtr<ID3D11VideoContext> ctx;
+  ComPtr<ID3D11VideoProcessorEnumerator> modes;
+  ComPtr<ID3D11VideoProcessor> vp;
+  int codec, h, fps, rate;
+  int64_t seq = 0;
+  bool amd;
+  wchar_t info[256]{};
+  ~Session() {
+    avcodec_free_context(&encoder);
+    av_frame_free(&src);
+    av_frame_free(&dst);
+    av_buffer_unref(&pool);
+    av_packet_free(&packet);
+    avfilter_graph_free(&graph);
+  }
+  void init(int c, int height, int f, int mbps, int screen) {
+    codec = c;
+    h = height;
+    fps = f;
+    if (!graph || !src || !dst || !packet)
+      throw -1;
+    AVFilterContext *grab = nullptr;
+    std::string args =
+        "draw_mouse=1:dup_frames=1:output_idx=" + std::to_string(screen) +
+        ":framerate=" + std::to_string(fps);
+    auto filter = avfilter_get_by_name("ddagrab");
+    if (!filter)
+      throw -1;
+    check(avfilter_graph_create_filter(&grab, filter, "desktop", args.c_str(),
+                                       nullptr, graph));
+    check(avfilter_graph_create_filter(&sink,
+                                       avfilter_get_by_name("buffersink"),
+                                       "output", nullptr, nullptr, graph));
+    check(avfilter_link(grab, 0, sink, 0));
+    check(avfilter_graph_config(graph, nullptr));
+    check(av_buffersink_get_frame(sink, src));
+    if (src->format != AV_PIX_FMT_D3D11 || !src->hw_frames_ctx)
+      throw -1;
+    auto frames = (AVHWFramesContext *)src->hw_frames_ctx->data;
+    auto hw = (AVD3D11VADeviceContext *)frames->device_ctx->hwctx;
+    ComPtr<IDXGIDevice> dev;
+    check(hw->device->QueryInterface(IID_PPV_ARGS(&dev)));
+    ComPtr<IDXGIAdapter> adapter;
+    check(dev->GetAdapter(&adapter));
+    DXGI_ADAPTER_DESC desc{};
+    check(adapter->GetDesc(&desc));
+    amd = desc.VendorId == 0x1002;
+    swprintf(info, 256, L"%ls / %ls / LUID %08x:%08x / D3D %x",
+             desc.Description, amd ? L"AMF" : L"NVENC",
+             (unsigned)desc.AdapterLuid.HighPart,
+             (unsigned)desc.AdapterLuid.LowPart,
+             (unsigned)hw->device->GetFeatureLevel());
+    if (!amd && desc.VendorId != 0x10de)
+      throw -1;
+    check(hw->device->QueryInterface(IID_PPV_ARGS(&video)));
+    check(hw->device_context->QueryInterface(IID_PPV_ARGS(&ctx)));
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC d{};
+    d.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+    d.InputWidth = src->width;
+    d.InputHeight = src->height;
+    d.OutputWidth = width(h);
+    d.OutputHeight = h;
+    d.InputFrameRate = d.OutputFrameRate = {(UINT)fps, 1};
+    check(video->CreateVideoProcessorEnumerator(&d, &modes));
+    check(video->CreateVideoProcessor(modes.Get(), 0, &vp));
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb{}, yuv{};
+    rgb.Nominal_Range = 2;
+    yuv.YCbCr_Matrix = 1;
+    yuv.Nominal_Range = 1;
+    ctx->VideoProcessorSetStreamColorSpace(vp.Get(), 0, &rgb);
+    ctx->VideoProcessorSetOutputColorSpace(vp.Get(), &yuv);
+    pool = av_hwframe_ctx_alloc(frames->device_ref);
+    if (!pool)
+      throw -1;
+    auto out = (AVHWFramesContext *)pool->data;
+    out->format = AV_PIX_FMT_D3D11;
+    out->sw_format = AV_PIX_FMT_NV12;
+    out->width = width(h);
+    out->height = h;
+    ((AVD3D11VAFramesContext *)out->hwctx)->BindFlags =
+        D3D11_BIND_RENDER_TARGET;
+    check(av_hwframe_ctx_init(pool));
+    configure(mbps);
+  }
+  void configure(int mbps) {
+    avcodec_free_context(&encoder);
+    std::string name = codec == 0 ? "av1" : codec == 1 ? "hevc" : "h264";
+    name += amd ? "_amf" : "_nvenc";
+    auto impl = avcodec_find_encoder_by_name(name.c_str());
+    if (!impl)
+      throw -1;
+    auto e = encoder = avcodec_alloc_context3(impl);
+    if (!e)
+      throw -1;
+    e->width = width(h);
+    e->height = h;
+    e->pix_fmt = AV_PIX_FMT_D3D11;
+    e->hw_frames_ctx = av_buffer_ref(pool);
+    if (!e->hw_frames_ctx)
+      throw -1;
+    e->time_base = {1, fps};
+    e->framerate = {fps, 1};
+    e->gop_size = fps;
+    e->max_b_frames = 0;
+    e->bit_rate = e->rc_max_rate = mbps * 1000000;
+    e->rc_buffer_size = 2 * e->bit_rate / fps;
+    e->colorspace = AVCOL_SPC_BT709;
+    e->color_primaries = AVCOL_PRI_BT709;
+    e->color_trc = AVCOL_TRC_BT709;
+    e->color_range = AVCOL_RANGE_MPEG;
+    auto option = [e](const char *key, const char *val) {
+      check(av_opt_set(e->priv_data, key, val, 0));
+    };
+    option("rc", "cbr");
+    option(amd ? "forced_idr" : "forced-idr", "1");
+    if (amd && codec != 2)
+      option("header_insertion_mode", codec == 0 ? "frame" : "idr");
+    if (amd && codec == 2)
+      option("bf", "0");
+    if (codec == 2)
+      option("profile", amd ? "constrained_baseline" : "baseline");
+    if (amd) {
+      option("usage", "ultralowlatency");
+      option("quality", "speed");
+    } else {
+      option("preset", "p2");
+      option("tune", "ull");
+      option("zerolatency", "1");
+      option("rc-lookahead", "0");
+    }
+    check(avcodec_open2(e, impl, nullptr));
+    rate = mbps;
+  }
+  int read(uint8_t *buf, int cap, int force, int mbps, int *key) {
+    HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!desk)
+      throw -1;
+    wchar_t name[256]{};
+    DWORD count;
+    auto ok =
+        GetUserObjectInformationW(desk, UOI_NAME, name, sizeof name, &count);
+    CloseDesktop(desk);
+    if (!ok || _wcsicmp(name, L"Default"))
+      throw -1;
+    if (mbps != rate) {
+      configure(mbps);
+      force = 1;
+    }
+    if (!src->buf[0])
+      check(av_buffersink_get_frame(sink, src));
+    av_frame_unref(dst);
+    check(av_hwframe_get_buffer(pool, dst, 0));
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in{};
+    in.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+    in.Texture2D.ArraySlice = (UINT)(uintptr_t)src->data[1];
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC out{};
+    out.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+    ComPtr<ID3D11VideoProcessorInputView> iv;
+    ComPtr<ID3D11VideoProcessorOutputView> ov;
+    check(video->CreateVideoProcessorInputView((ID3D11Texture2D *)src->data[0],
+                                               modes.Get(), &in, &iv));
+    check(video->CreateVideoProcessorOutputView((ID3D11Texture2D *)dst->data[0],
+                                                modes.Get(), &out, &ov));
+    D3D11_VIDEO_PROCESSOR_STREAM stream{};
+    stream.Enable = TRUE;
+    stream.pInputSurface = iv.Get();
+    check(ctx->VideoProcessorBlt(vp.Get(), ov.Get(), 0, 1, &stream));
+    av_frame_unref(src);
+    dst->pts = seq++;
+    if (force)
+      dst->pict_type = AV_PICTURE_TYPE_I;
+    check(avcodec_send_frame(encoder, dst));
+    av_packet_unref(packet);
+    int r = avcodec_receive_packet(encoder, packet);
+    if (r == AVERROR(EAGAIN))
+      return 0;
+    check(r);
+    if (packet->size > cap)
+      throw -1;
+    memcpy(buf, packet->data, packet->size);
+    *key = packet->flags & AV_PKT_FLAG_KEY;
+    return packet->size;
+  }
+};
+#define API extern "C" __declspec(dllexport)
+API Session *Open(int c, int h, int f, int rate, int screen) {
+  try {
+    auto s = std::make_unique<Session>();
+    s->init(c, h, f, rate, screen);
+    return s.release();
+  } catch (...) {
+    return nullptr;
+  }
+}
+API int Read(Session *s, uint8_t *data, int cap, int force, int rate,
+             int *key) {
+  try {
+    return s->read(data, cap, force, rate, key);
+  } catch (...) {
+    return -1;
+  }
+}
+API const wchar_t *Description(Session *s) { return s->info; }
+API void Close(Session *s) { delete s; }

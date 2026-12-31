@@ -1,0 +1,78 @@
+name: verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/Rtc/go.mod
+          cache-dependency-path: src/Rtc/go.sum
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore
+      - run: dotnet test --no-build
+      - run: python3 tests/security.py
+        if: runner.os == 'Linux'
+      - working-directory: src/Rtc
+        run: |
+          go mod verify
+          go test ./...
+          go build .
+          go build -o relay testdata/relay.go
+      - working-directory: src/Web
+        run: |
+          npm ci
+          npm run check
+      - if: runner.os == 'Linux'
+        working-directory: src/Web
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          npx playwright install --with-deps chromium
+          MEDIA_TEST=1 npx playwright test
+      - if: runner.os == 'Linux'
+        run: |
+          cmake -S src/Media -B artifacts/media
+          cmake --build artifacts/media
+          ctest --test-dir artifacts/media --output-on-failure
+      - if: runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v2
+      - if: runner.os == 'Windows'
+        name: Check out FFmpeg n8.0 headers
+        uses: actions/checkout@v4
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: 140fd653aed8cad774f991ba083e2d01e86420c7
+          path: ffmpeg-8.0
+          persist-credentials: false
+          sparse-checkout: |
+            libavutil
+            libavcodec
+            libavfilter
+      - if: runner.os == 'Windows'
+        name: Compile native translation unit with Windows SDK and FFmpeg 8 headers
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          "#define AV_HAVE_BIGENDIAN 0`n#define AV_HAVE_FAST_UNALIGNED 1" | Set-Content -Encoding ascii ffmpeg-8.0/libavutil/avconfig.h
+          cmake -S src/Media -B artifacts/media -A x64 "-DFFMPEG=$PWD/ffmpeg-8.0" -DHEADERS_ONLY=ON
+          cmake --build artifacts/media --config Release
+          ctest --test-dir artifacts/media -C Release --output-on-failure
+          if (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\*\km\vhf.h") { ./tools/Build-Drivers.ps1 }
+          else { Write-Warning 'WDK missing, driver SKIP' }

@@ -1,0 +1,21 @@
+#requires -Version 7.3
+param([switch]$Drivers)
+$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$true
+Set-Location "$PSScriptRoot/.."
+if (!(Test-Path "$env:FFMPEG/lib/avcodec.lib")) { throw 'FFMPEG SDK (shared, x64) required' }
+if ((node -v) -ne 'v24.22.3') { throw 'Node 24.22.3 required' }
+Push-Location src/Web
+try { npm ci; npm run check } finally { Pop-Location }
+$target="$PWD/artifacts/host"
+dotnet publish src/Host -r win-x64 -c Release --self-contained false -o $target -p:NuGetLockFilePath="$PWD/artifacts/win.lock.json"
+New-Item -ItemType Directory -Force "$target/wwwroot" | Out-Null
+Copy-Item src/Web/dist/* "$target/wwwroot" -Recurse -Force
+Push-Location src/Rtc
+try { go build -mod=readonly -trimpath -o "$target/rtc.exe" . } finally { Pop-Location }
+cmake -S src/Media -B artifacts/native -A x64 "-DFFMPEG=$env:FFMPEG"
+cmake --build artifacts/native --config Release
+Copy-Item artifacts/native/Release/RemoteMedia.dll $target -Force
+Copy-Item LICENSE,THIRD_PARTY_NOTICES.md $target -Force
+Compress-Archive "$target/*" artifacts/remote-game-win-x64-unsigned.zip -Force
+if ($Drivers) { & "$PSScriptRoot/Build-Drivers.ps1" }

@@ -1,0 +1,41 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=01/01/2026,1.0.0.0
+CatalogFile=RemoteGame.cat
+PnpLockdown=1
+[Manufacturer]
+%Provider%=Devices,NTamd64.10.0...22000
+[Devices.NTamd64.10.0...22000]
+%Name%=Install,Root\RemoteGame
+[DestinationDirs]
+Files=13
+[SourceDisksNames]
+1=%Name%,,,
+[SourceDisksFiles]
+RemoteGame.sys=1
+[Install.NT]
+CopyFiles=Files
+[Files]
+RemoteGame.sys
+[Install.NT.HW]
+AddReg=Filters
+[Filters]
+HKR,,"LowerFilters",0x00010000,"vhf"
+[Install.NT.Services]
+AddService=RemoteGame,0x00000002,Service
+[Service]
+DisplayName=%Name%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\RemoteGame.sys
+[Install.NT.Wdf]
+KmdfService=RemoteGame,Framework
+[Framework]
+KmdfLibraryVersion=1.33
+[Strings]
+Provider="Remote Game"
+Name="Remote Game Virtual Controller"
