@@ -6,3 +6,9 @@
 2. 各 30 分、720p30、1080p30/60、RTC と WSS、video と WebGL2 と Canvas2D の組合せで実施します。前後の JSON、CPU、GPU Encode/Decode、メモリ、温度、利用可能なら電力と GPU コピー数を記録します。WSS の encode は取得待ちを含む 1 回分です。P95 は別途 ETW/GPUView で取得後から出力までを計測してください。
 3. 隔離回線で 5 Mbps 制限、100 ms 遅延、ランダム損失 3%、UDP 遮断、映像 WS 断を別々に試します。目標低下、回復、初回表示までの時間、切替理由、音切れ、パッド中立までの時間を記録します。TURN TCP が有効なら UDP 遮断だけでは WSS にならないことがあります。
 4. 操作 LED と画面変化を高速カメラで同時撮影しフレーム差を測定します。目標は操作から表示 50 ms、映像処理 P95 10 ms。RTT は操作遅延とは別です。送信量概算は Mbps × 0.45 GB/時、月換算は 720 時間連続使用の仮定です。Azure の課金値は別途確認します。
+
+## App Service 用プロキシの仮想回線試験
+
+[測定値（ms）](results/appservice-wss.txt)。Linux 同一環境で 32 バイトを WSS で 1 件ずつ送信し、模擬ホストから同じ内容が返るまでを計測。直接接続と配布 ZIP の YARP 経由の両方で、TCP 中継の各方向に設定 RTT の半分を加えます。10 回の準備後、各 100 回の中央値と 95 パーセンタイルを記録します。タイマー精度やスケジューリングによるばらつきがあり、50 ms 条件の逆転を高速化の効果とは判断できません。Azure のネットワーク・組み込み認証・VM の処理、映像・音声負荷、画面表示、接続開始は測定外です。
+
+再現には隔離された Linux、.NET 10、Python websockets 16、OpenSSL が必要です。artifacts/remote-game-appservice.zip を配置し、TEST_APP_PRIVATE_IP にテスト機自身の空いているプライベート IPv4 を指定して python3 tests/appservice_latency.py を実行します。TCP 7444 と localhost の 7543 を使用します。tests/proxy.py も同じ環境変数と TEST_APP_ZIP に ZIP のパスを指定して検証できます。

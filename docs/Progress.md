@@ -31,3 +31,9 @@
 ## IIS 検証ブランチ
 
 .NET 10 の IIS 用 YARP プロキシと、内部 HTTPS 専用のホスト起動モードを追加しました。[導入手順](IIS.md) を参照してください。Linux で dotnet build、xUnit 6 件、tests/security.py、tests/proxy.py に成功しました。別証明書の拒否、HTTP・Host・Origin・未認証接続の拒否、Cookie、3 本の WSS、ログアウトを検査しました。ログイン時タスクと GPU 実機の配信は未検証です。
+
+### Azure App Service 検証版
+
+.NET 10 の独立サイト、Entra ID の本人制限、プライベート IP 宛て HTTPS 転送、証明書固定、マネージド ID による単一 VM の状態照会・起動・割り当て解除を追加。[導入手順](AppService.md)。ローカルで模擬認証・模擬 Azure API、Chromium 管理画面、実プロキシと Host の HTTPS/WSS を試験。実 Azure の認証、ネットワーク、VM 操作、Windows 証明書作成と実ゲームは未検証。
+
+仮想回線で直接 WSS と App Service 用 ZIP を比較。[計測条件](Benchmark.md) と [結果](results/appservice-wss.txt) を記録。

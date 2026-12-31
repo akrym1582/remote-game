@@ -1,5 +1,7 @@
 # Remote Game
 
+> **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
+
 > **IIS 検証ブランチ**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。公開済みの v0.1.0-alpha.1 には IIS 対応が含まれていません。
 
 Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側の Windows PC を「ホスト」と呼びます。

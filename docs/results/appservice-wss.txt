@@ -1,0 +1,9 @@
+added_RTT_ms route n median_ms p95_ms
+0 direct 100 0.099 0.384
+0 proxy 100 1.665 3.987
+20 direct 100 21.77 24.402
+20 proxy 100 22.839 32.672
+50 direct 100 52.673 59.433
+50 proxy 100 52.177 54.145
+100 direct 100 101.816 104.853
+100 proxy 100 102.213 105.48
