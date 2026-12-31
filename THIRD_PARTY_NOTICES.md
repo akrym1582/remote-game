@@ -5,6 +5,7 @@ Remote Game 自身のコードはリポジトリ既存の MIT ライセンスで
 |用途|採用版|主な条件|
 |---|---|---|
 |ホスト|.NET SDK 10.0.404、ASP.NET Core|MIT 等。framework-dependent 配布。Windows 対応ランタイムは別途導入|
+|IIS プロキシ|Microsoft YARP 2.3.0、System.IO.Hashing 8.0.0|MIT。IIS と ASP.NET Core Hosting Bundle は別途導入|
 |音声|NAudio 2.2.1、Concentus 2.2.2|MIT、BSD 3 条項系。著作権表示と免責条項を維持|
 |RTC|Go 1.25.5、Pion WebRTC v4.2.32、rtp 1.10.6、rtcp 1.2.21|Go は BSD 系、Pion は MIT。依存する各モジュールの表示を維持|
 |Web|React / React DOM 19.3.1、Tailwind CSS 4.3.5、lucide-react 1.98.0|MIT、Lucide は ISC と原由来アイコンの MIT|

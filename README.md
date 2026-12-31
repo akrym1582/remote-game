@@ -1,5 +1,7 @@
 # Remote Game
 
+> **IIS 検証ブランチ**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。公開済みの v0.1.0-alpha.1 には IIS 対応が含まれていません。
+
 Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側の Windows PC を「ホスト」と呼びます。
 
 **[Windows 版をダウンロード（v0.1.0-alpha.1・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.1/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)

@@ -62,6 +62,13 @@ bool CredentialsValid()
 var b = WebApplication.CreateBuilder(args);
 b.Logging.ClearProviders();
 b.WebHost.ConfigureKestrel(k => { k.Limits.MaxRequestBodySize = 4096; k.Limits.MaxConcurrentUpgradedConnections = 12; });
+var iisBackend = b.Configuration.GetValue<bool>("IisBackend");
+if (iisBackend)
+{
+    if (b.Configuration["Origin"] is null || b.Configuration.GetSection("Kestrel:Endpoints").Exists())
+        throw new InvalidOperationException("IIS backend requires Origin and exclusive loopback binding.");
+    b.WebHost.ConfigureKestrel(k => k.ListenLocalhost(7444, endpoint => endpoint.UseHttps()));
+}
 var app = b.Build();
 var origin = new Uri(b.Configuration["Origin"] ?? "https://localhost:7443").GetLeftPart(UriPartial.Authority);
 if (!origin.StartsWith("https://")) throw new ArgumentException("HTTPS required");
@@ -76,6 +83,17 @@ app.Use(async (c, next) =>
     c.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' blob:; connect-src 'self' " + origin.Replace("https:", "wss:") + "; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     c.Response.Headers.CacheControl = "no-store";
     c.Response.Headers["Referrer-Policy"] = "same-origin";
+    if (iisBackend)
+    {
+        if (c.Connection.RemoteIpAddress is not { } ip || !System.Net.IPAddress.IsLoopback(ip) ||
+            r.Host != new HostString("localhost", 7444))
+        {
+            c.Response.StatusCode = 403;
+            return;
+        }
+        // Restore only the configured public authority, never a client-supplied header.
+        r.Host = HostString.FromUriComponent(new Uri(origin));
+    }
     if (!r.IsHttps || !string.Equals("https://" + r.Host, origin, StringComparison.OrdinalIgnoreCase) ||
     (r.Path.StartsWithSegments("/api") && (r.Headers.Origin.ToString() != origin || r.QueryString.HasValue)))
     {

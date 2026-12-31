@@ -1,0 +1,20 @@
+name: IIS smoke
+on:
+  push:
+    branches: [codex/iis-hosting]
+permissions:
+  contents: read
+jobs:
+  iis:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore
+      - run: dotnet publish src/IisProxy -c Release -o artifacts/iis --no-restore
+      - shell: powershell
+        run: ./tests/IisSmoke.ps1
