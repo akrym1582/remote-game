@@ -14,7 +14,7 @@ Wayland、仮想ゲームパッド、GPU エンコード、WebRTC、複数出力
 
 - .NET 10 ASP.NET Core Runtime、FFmpeg（x11grab、PulseAudio、libx264 対応）、X11 と XTEST のライブラリを用意します。Ubuntu / Debian では FFmpeg と libx11-6、libxtst6、pulseaudio-utils が利用できます。
 - キーボードとマウスが操作できる専用の X11 検証セッションを用意し、同じユーザーでゲームとホストを起動します。画面全体と指定した出力音声が共有されます。たとえば Xephyr の専用画面にゲームを起動できます。通常の作業デスクトップやサインイン画面は配信に使わないでください。ホストは昇格なしで起動します。
-- GitHub Actions の Linux host smoke から成果物を取得します。ソースから作る場合は .NET 10 SDK とリポジトリ指定の Node.js を用意し、ルートで ./tools/Build-LinuxHost.sh を実行します。出力は artifacts/remote-game-linux-host.tar.gz です。
+- GitHub Releases に Linux 検証版があれば、Assets から remote-game-linux-host.tar.gz と SHA256SUMS.txt を取得し、同じフォルダーで `sha256sum -c SHA256SUMS.txt` を実行します。ブランチのビルドは GitHub Actions の Linux host ワークフローから取得できます。ソースから作る場合は .NET 10 SDK とリポジトリ指定の Node.js を用意し、ルートで ./tools/Build-LinuxHost.sh を実行します。出力は artifacts/remote-game-linux-host.tar.gz です。
 
 ## 2. 起動する
 
@@ -40,3 +40,14 @@ pactl list short sources
 画面と音声を確認し、ブラウザーの「入力を開始」を押してキーボード・マウスを試します。Escape または接続終了で入力を解除します。配信を終えたらホストを終了します。
 
 音が出ない場合はブラウザーの音声設定と、ゲームの出力先が指定したモニターに対応するかを確認します。映像が出ない場合はゲームとホストが同じ X11 DISPLAY を使い、FFmpeg に x11grab と libx264 があるかを確認します。
+
+## メンテナー向けの公開手順
+
+公開するコミットを選び、Linux 用のタグを付けて push します。`v0.1.0-linux.1` は最初の検証版の例です。
+
+```bash
+git tag -a v0.1.0-linux.1 -m "Linux X11 preview 1"
+git push origin refs/tags/v0.1.0-linux.1
+```
+
+Linux host ワークフローが、タグのコミットで X11 の統合試験、.NET と Web の検査、アーカイブのビルドを実行します。成功すると同じアーカイブと SHA256SUMS.txt を GitHub のプレリリースに添付します。通常のブランチ push と PR では Actions の成果物を生成します。

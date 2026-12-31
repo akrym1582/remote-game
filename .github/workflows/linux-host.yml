@@ -1,7 +1,8 @@
-name: Linux host smoke
+name: Linux host
 on:
   push:
     branches: [codex/linux-host]
+    tags: ['v*-linux.*']
   pull_request:
     paths:
       - 'src/Host/**'
@@ -17,6 +18,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -44,7 +47,46 @@ jobs:
           test -S "$pulse_dir/server"
           RG_TEST_DISPOSABLE_DISPLAY=1 RemoteGamePulseMonitor=rg_test.monitor xvfb-run -a --server-num=90 -s '-screen 0 1280x720x24 -nolisten tcp' /tmp/remote-game-venv/bin/python tests/linux_host.py
       - run: ./tools/Build-LinuxHost.sh
+      - name: Verify and checksum the archive
+        working-directory: artifacts
+        run: |
+          tar -tzf remote-game-linux-host.tar.gz > linux-host-files.txt
+          grep -Fx './Host.dll' linux-host-files.txt
+          grep -Fx './Run-LinuxHost.sh' linux-host-files.txt
+          grep -Fx './wwwroot/index.html' linux-host-files.txt
+          sha256sum remote-game-linux-host.tar.gz > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: remote-game-linux-host
-          path: artifacts/remote-game-linux-host.tar.gz
+          if-no-files-found: error
+          path: |
+            artifacts/remote-game-linux-host.tar.gz
+            artifacts/SHA256SUMS.txt
+  release:
+    needs: smoke
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: linux-host-release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-game-linux-host
+      - name: Publish Linux host prerelease
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-linux\.[0-9]+$ ]]; then
+            echo 'Expected a tag like v0.1.0-linux.1.' >&2
+            exit 1
+          fi
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" remote-game-linux-host.tar.gz SHA256SUMS.txt \
+            --verify-tag --prerelease --latest=false \
+            --title "Remote Game $RELEASE_TAG (Linux X11)" \
+            --notes "Linux X11 検証版。[導入手順](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/LinuxHost.md) を参照してください。"
