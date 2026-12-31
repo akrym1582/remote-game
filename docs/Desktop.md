@@ -5,7 +5,7 @@
 ## 起動する
 
 1. ホストを起動し、操作側のブラウザで HTTPS の接続先が証明書の警告なしで開くことを確認します。ブラウザで接続済みなら切断します。操作できるのは同時に 1 人です。
-2. [GitHub Actions の verify](https://github.com/akrym1582/remote-game/actions/workflows/verify.yml) でこの変更を含む成功した実行を開き、GitHub にログインして **Artifacts → remote-game-desktop** をダウンロードし、ZIP を展開します。既存のホスト用 Release には含まれません。
+2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.1) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
 3. 操作側に [.NET 10 Runtime x64](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) と次のライブラリを入れます。
    - Ubuntu 24.04 / Debian 13 は端末で `sudo apt install libsdl2-2.0-0 ffmpeg` を実行します。
    - Windows は [SDL2 の win32-x64 ZIP](https://github.com/libsdl-org/SDL/releases?q=SDL2) の `SDL2.dll` と [FFmpeg x64 shared 版](https://ffmpeg.org/download.html#build-windows) の bin 内の DLL 一式を展開先の `RemoteGame.Desktop.dll` と同じ場所に置きます。FFmpeg は 6〜8 系が対象です。

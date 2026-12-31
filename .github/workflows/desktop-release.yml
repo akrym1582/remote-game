@@ -1,0 +1,57 @@
+name: Desktop release
+on:
+  push:
+    tags: ['v*-desktop.*']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: |
+          dotnet restore --locked-mode
+          dotnet test --no-restore
+          dotnet publish src/Desktop -c Release --no-restore -p:UseAppHost=false -o artifacts/desktop
+          cd artifacts/desktop
+          test -s RemoteGame.Desktop.dll
+          test -s LICENSE-Concentus.txt
+          test -s Desktop.md
+          zip -qr ../remote-game-desktop.zip .
+          cd ..
+          unzip -t remote-game-desktop.zip
+          sha256sum remote-game-desktop.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release
+          path: |
+            artifacts/remote-game-desktop.zip
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+  publish:
+    runs-on: ubuntu-24.04
+    needs: package
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-release
+      - env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-desktop\.[0-9]+$ ]] || exit 1
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$TAG" remote-game-desktop.zip SHA256SUMS.txt \
+            --verify-tag --prerelease --latest=false \
+            --title "Remote Game $TAG | .NET 10 デスクトップクライアント" \
+            --notes "Assets の **remote-game-desktop.zip** を展開し、Desktop.md を開いてください。[起動手順・遅延測定](https://github.com/$GH_REPO/blob/$TAG/docs/Desktop.md)
+
+          操作端末用の試験版です。別途ホスト、.NET 10 Runtime x64、SDL2、FFmpeg 6〜8 shared が必要です。WSS/H.264、Opus、キーボード・マウスに対応。Linux 仮想環境で確認済み。Windows 実機は未検証です。"

@@ -1,6 +1,6 @@
 # Remote Game
 
-> **.NET 10 デスクトップ版（試験版）**　[起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+> **.NET 10 デスクトップ版（試験版）**　[ZIP をダウンロード](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.1/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
