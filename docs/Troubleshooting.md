@@ -1,4 +1,15 @@
-# 切り分け
+# 困ったとき
+
+[配布版の初回起動](../README.md) ・ [別の端末から接続](RemoteAccess.md)
+
+## 最初の接続でつまずいたら
+
+- **Host.exe が見つからない**　ZIP を「すべて展開」し、エクスプローラーで Host.exe のあるフォルダーを開きます。アドレスバーに powershell と入力して Enter を押すと、そこでコマンドを実行できます。
+- **dotnet が見つからない**　.NET 10 SDK の Windows x64 版をインストールして PowerShell を開き直し、`dotnet --list-sdks` に 10.0 で始まる行があるか確認します。
+- **localhost で証明書の警告が出る**　ホストで `dotnet dev-certs https --check --trust` を実行します。信頼済みの証明書がなければ README の証明書作成をやり直し、ブラウザとホストを再起動します。
+- **接続画面は出るが映像が出ない**　ホストを停止し、PowerShell で `C:\ffmpeg\bin\ffmpeg.exe -hide_banner -filters | Select-String ddagrab` を実行します。ddagrab が表示されるか、shared 版の DLL が bin にあるかを確認します。
+
+## 詳しい切り分け
 
 |症状|確認手順|
 |---|---|

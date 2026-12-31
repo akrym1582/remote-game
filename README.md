@@ -1,33 +1,71 @@
 # Remote Game
 
-Windows 11 x64 の対話デスクトップを Chromium から操作する開発版です。1 ホスト・1 操作者・1 パッドを対象にしています。Windows 実機での検収前です。インターネットへの一般公開は避け、まず隔離した検証環境で使用してください。
+Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側の Windows PC を「ホスト」と呼びます。
 
-![接続画面](docs/login.png)
+**[Windows 版をダウンロード（v0.1.0-alpha.1・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.1/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 
-## 初回起動
+> 現在は未署名のテスト版です。Windows GPU 実機での動作確認はまだ終わっていません。まず検証用 PC で試し、インターネットには一般公開しないでください。
 
-1. [環境準備](docs/EnvironmentSetup.md) に従い、Windows 11 の GPU ドライバー、FFmpeg 8.0 shared、.NET 10、証明書を用意します。Azure では先に [接続元と画面](docs/AzureSetup.md) を確認してください。
-2. ソースからビルドする場合はリポジトリ直下で次を実行します。発行済みホストを使う場合は ZIP の内容を artifacts/host に展開し、ビルドを省略します。
+## 1. ホストにアプリを用意する
+
+Windows 11 x64 と、H.264 のハードウェアエンコードに対応した NVIDIA または AMD の GPU が必要です。GPU ドライバーをインストールし、Windows にサインインしておきます。
+
+1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.1) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面も入っているので、この ZIP だけで十分です。
+2. エクスプローラーで ZIP を右クリックし、**すべて展開** を選びます。展開先は `C:\RemoteGame` とします。`Host.exe`、`rtc.exe`、`RemoteMedia.dll`、`wwwroot` を一緒に置いてください。
+3. [Microsoft の .NET 10 ダウンロードページ](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) で **SDK 10 の Windows x64 インストーラー**を選び、インストールします。初回テスト用の HTTPS 証明書を作るために SDK を使います。アプリのビルドは不要です。
+4. [FFmpeg の Windows 向け配布先](https://ffmpeg.org/download.html#build-windows) から **8.0 系・Windows x64・shared 版**を入手します。展開したフォルダー内の `bin` を丸ごと `C:\ffmpeg\bin` に置きます。`ffmpeg.exe` のほかに `avcodec-62.dll`、`avfilter-11.dll`、`avutil-60.dll` があることを確認します。
+
+## 2. 初回だけ、証明書とパスワードを設定する
+
+スタートメニューで「PowerShell」を検索し、通常の権限で開きます。次のコマンドを **1 行ずつ** 実行してください。
 
 ```powershell
-$env:FFMPEG='C:\SDK\ffmpeg-8'
-./tools/Setup-Windows.ps1
-./tools/Build-All.ps1
-./tools/Test-All.ps1
+cd C:\RemoteGame
+dotnet dev-certs https --trust
+.\Host.exe password
 ```
 
-3. 通常ユーザーの対話セッションで初回パスワードを設定します。TLS 証明書は接続先 DNS 名に一致する、端末で信頼されたものを使ってください。下記は PEM の例です。
+- 証明書の確認画面が出たら、今作成したこの PC 用の開発証明書であることを確認して許可します。
+- `New password (12-128)` と表示されたら、Remote Game 専用のパスワードを 12〜128 文字で入力し、Enter を押します。入力した文字は表示されません。
+
+## 3. ホストを起動する
+
+同じ PowerShell に以下を貼り付けます。**次回からはこの手順から**始めてください。
 
 ```powershell
-./artifacts/host/Host.exe password
-$env:FFMPEG='C:\SDK\ffmpeg-8'
-$env:ASPNETCORE_Kestrel__Certificates__Default__Path='C:\TLS\fullchain.pem'
-$env:ASPNETCORE_Kestrel__Certificates__Default__KeyPath='C:\TLS\private.key'
-./tools/Run-Host.ps1 -Origin https://game.example.com:7443
+cd C:\RemoteGame
+$env:Path = "C:\ffmpeg\bin;$env:Path"
+$env:Origin = "https://localhost:7443"
+$env:ASPNETCORE_URLS = $env:Origin
+.\Host.exe
 ```
 
-4. 同じ HTTPS URL を端末で開きます。設定でまず低帯域、WebSocket、H.264、音声なしを選び、パスワードを入力します。表示を確認してから自動選択、音声、画質を試してください。別ホストは URL と任意の名前を入力して保存し、移動してから改めてログインします。保存先はサイト単位です。
-5. 映像をクリックするか「操作」で入力を開始します。Esc・停止・タブ移動で解除します。「統計」でコーデック、モード、描画、通信量を確認できます。全画面、音量、設定、切断は上部のボタンを使用します。パッドには [署名済み VHF ドライバーとローカルブローカー](docs/DriverDevelopment.md) が必要です。XInput 専用ゲームでは使えない場合があります。
-6. 終了はブラウザで切断後、ホストで Ctrl+C。パスワード再設定は同じユーザーで password を再実行して再起動します。
+起動してもメッセージが表示されないことがあります。PowerShell は開いたままにします。この設定では同じ PC からだけ接続できます。
 
-[実装と未検証箇所](docs/Progress.md) ・ [設計](docs/Architecture.md) ・ [プロトコル](docs/Protocol.md) ・ [セキュリティ](docs/Security.md) ・ [試験表](docs/TestMatrix.md) ・ [性能測定](docs/Benchmark.md) ・ [トラブル対応](docs/Troubleshooting.md) ・ [依存条件](THIRD_PARTY_NOTICES.md)
+## 4. 画面が映るか確認する
+
+1. ホスト上の Edge または Chrome で **[https://localhost:7443](https://localhost:7443)** を開きます。証明書の警告が出たら接続を中止し、[困ったとき](docs/Troubleshooting.md) を確認してください。
+2. 右上の **設定** で「低帯域」を選び、通信方式を **WebSocket**、コーデックを **H.264**、音声受信をオフにして **設定を適用** を押します。
+3. 手順 2 のパスワードを入力し、**接続する** を押します。接続先名は空欄で構いません。
+4. Windows の画面が映れば成功です。同じ PC ではブラウザが入れ子に映ります。ここでは操作せず、上部の電源ボタンで切断し、PowerShell で **Ctrl+C** を押して終了します。
+
+![Remote Game の接続画面。ホスト URL は表示例です](docs/login.png)
+
+## 5. 別の PC やスマホから操作する
+
+[別端末から接続する手順](docs/RemoteAccess.md) に進んでください。操作する端末はブラウザだけで使えます。接続先にはホスト専用の HTTPS アドレスを使います。
+
+|やりたいこと|操作|
+|---|---|
+|キーボード・マウスを使う|映像をクリックするか「操作」を押す|
+|入力を解除する|Esc または「停止」|
+|音を出す|設定で「音声受信」をオンにして適用し、音量を上げる|
+|パスワードを忘れた|ホストを停止し、同じ Windows ユーザーで手順 2 の最後のコマンドを再実行する|
+
+ゲームパッドには別途署名済みドライバーが必要です。今回の配布版には含まれません。
+
+[困ったとき](docs/Troubleshooting.md) ・ [Azure の設定](docs/AzureSetup.md) ・ [安全に使うために](docs/Security.md) ・ [動作確認状況](docs/Progress.md)
+
+## 開発者向け
+
+[ソースからビルド](docs/EnvironmentSetup.md) ・ [設計](docs/Architecture.md) ・ [通信仕様](docs/Protocol.md) ・ [ドライバー](docs/DriverDevelopment.md) ・ [検証表](docs/TestMatrix.md) ・ [性能測定](docs/Benchmark.md) ・ [ライセンス](THIRD_PARTY_NOTICES.md)

@@ -25,3 +25,5 @@
 ## GitHub Actions の確認
 
 ホストとテストの両方で net10.0 を指定し、global.json から .NET SDK 10.0.404 を選択します。Windows Server 2022 と Ubuntu 24.04 の CI ログで .NET 10 による xUnit テスト全 6 件の成功を確認しました。Windows の改行差は .gitattributes で修正し、Web の検査も通過しました。Windows SDK による C++ 翻訳単位の検査と FFmpeg 実 DLL を使った Windows 実機試験は別工程です。
+
+配布版の導入手順は [README](../README.md) と [別端末からの接続](RemoteAccess.md) にまとめました。v0.1.0-alpha.1 の ZIP 内容と照合済みです。Windows 実機での初回起動は未確認です。
