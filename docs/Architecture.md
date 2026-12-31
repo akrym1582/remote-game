@@ -95,3 +95,17 @@ Kestrel は静的 UI、認証、ストリームの世代と単回券を管理し
 - Broker はパッドをローカルの名前付きパイプ経由で専用プロセスに送り、キー・マウスは SendInput に限定します。カーネルは HID だけを扱います。
 
 [選定理由](adr/0001-media.md) ・ [通信と画質](CodecAndTransport.md)
+
+## .NET 10 デスクトップ端末
+
+```mermaid
+flowchart LR
+    Client["RemoteGame.Desktop"] <-->|HTTPS 認証・WSS 入力と SDP| Host
+    Host -->|WSS 配信時| Client
+    Host -->|WebRTC 配信時| RTC["ホスト側 Pion"]
+    RTC -->|DTLS-SRTP| Receiver["端末側 receiver"]
+    Receiver -->|匿名パイプ H.264 / Opus| Client
+    Client --> Decoder["FFmpeg CPU / NVIDIA NVDEC"]
+    Decoder -->|YUV420P / NV12| SDL2
+    Client --> Concentus --> SDL2
+```

@@ -85,6 +85,7 @@ static class Native
     [DllImport(SDL)] public static extern int SDL_RenderSetLogicalSize(nint renderer, int w, int h);
     [DllImport(SDL)] public static extern nint SDL_CreateTexture(nint renderer, uint format, int access, int w, int h);
     [DllImport(SDL)] public static extern void SDL_DestroyTexture(nint texture);
+    [DllImport(SDL)] public static extern int SDL_UpdateNVTexture(nint texture, nint rect, nint y, int yp, nint uv, int uvp);
     [DllImport(SDL)] public static extern int SDL_UpdateYUVTexture(nint texture, nint rect, nint y, int yp, nint u, int up, nint v, int vp);
     [DllImport(SDL)] public static extern int SDL_RenderClear(nint renderer);
     [DllImport(SDL)] public static extern int SDL_RenderCopy(nint renderer, nint texture, nint src, nint dest);
