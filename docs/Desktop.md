@@ -1,0 +1,58 @@
+# .NET 10 デスクトップクライアント（試験版）
+
+別の PC からゲーム用 PC を操作するためのクライアントです。端末で接続先を指定すると SDL2 のウィンドウが開きます。Linux x64 の仮想画面で接続と入力を確認しました。Windows x64 は実機未確認です。
+
+## 起動する
+
+1. ホストを起動し、操作側のブラウザで HTTPS の接続先が証明書の警告なしで開くことを確認します。ブラウザで接続済みなら切断します。操作できるのは同時に 1 人です。
+2. [GitHub Actions の verify](https://github.com/akrym1582/remote-game/actions/workflows/verify.yml) でこの変更を含む成功した実行を開き、GitHub にログインして **Artifacts → remote-game-desktop** をダウンロードし、ZIP を展開します。既存のホスト用 Release には含まれません。
+3. 操作側に [.NET 10 Runtime x64](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) と次のライブラリを入れます。
+   - Ubuntu 24.04 / Debian 13 は端末で `sudo apt install libsdl2-2.0-0 ffmpeg` を実行します。
+   - Windows は [SDL2 の win32-x64 ZIP](https://github.com/libsdl-org/SDL/releases?q=SDL2) の `SDL2.dll` と [FFmpeg x64 shared 版](https://ffmpeg.org/download.html#build-windows) の bin 内の DLL 一式を展開先の `RemoteGame.Desktop.dll` と同じ場所に置きます。FFmpeg は 6〜8 系が対象です。
+4. 展開先でターミナルを開き、次の URL をホストの実際の URL に置き換えて実行します。パスワードは求められたときに入力して Enter を押します。入力文字は表示されません。
+
+```sh
+dotnet RemoteGame.Desktop.dll https://game.example.com:7443
+```
+
+5. 映像が出たら画面をクリックして操作します。最初のクリックもホストへ届くため、何もない場所を選んでください。Esc または別ウィンドウへの切り替えで操作を解除します。F11 で全画面を切り替え、ウィンドウを閉じると終了します。
+
+標準は 720p・30 fps、目標 4 Mbps 固定、先頭ディスプレイです。60 fps は `--60fps`、1080p は `--1080p`、音声デバイスがない場合は `--mute` を末尾に追加します。各オプションは併用できます。
+
+HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。WebRTC、Entra ID ログイン、相対マウス、ゲームパッド、自動再接続は未対応です。切れた場合は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
+
+## 仮想環境での遅延比較
+
+仮想キー入力から、操作端末の仮想画面で明暗の切り替わりを検出するまでの時間です。P95 は 50 件を昇順にした 48 件目で、小さいほど速く反応します。
+
+|設定|クライアント|回数|中央値|P95|最大|
+|---|---|---:|---:|---:|---:|
+|[30 fps](results/desktop-30.csv)|.NET 10|50|35.4 ms|55.7 ms|220.2 ms|
+|[30 fps](results/desktop-30.csv)|Chromium|50|75.3 ms|109.2 ms|138.5 ms|
+|[60 fps](results/desktop-60.csv)|.NET 10|50|31.7 ms|372.5 ms|495.8 ms|
+|[60 fps](results/desktop-60.csv)|Chromium|50|100.7 ms|187.8 ms|239.7 ms|
+
+この環境ではまず 30 fps を推奨します。デスクトップ版の中央値は Web より 30 fps で 39.9 ms、60 fps で 69.0 ms 短くなりました。一方、デスクトップ版 60 fps の各 25 件の P95 は前半 65.1 ms、後半 396.5 ms で、大きな遅れが後半に集中しました。原因は未特定です。60 fps の初回試験では最後の起動時にウォームアップが 2 秒でタイムアウトしたため、その試験全体を集計から外しました。起動待ちを 3 秒から 4 秒に延ばし、60 fps は全区間を再測定しました。30 fps は 3 秒待ちの結果です。
+
+ホストは 7aff399 の Linux 版、端末は .NET 10（SDK 10.0.404）または Chromium 156.0.8078.79。Debian 13 x64 の同一マシン上で 1280×720 の Xvfb を 2 台起動し、localhost の HTTPS/WSS で接続しました。H.264、FFmpeg 7.1.5、720p、目標 4 Mbps、自動調整なし、音声なしで統一しました。fps は要求値です。
+
+XTest で端末にキーを送り、ホスト側で押下を受けて背景の明暗を反転します。キャプチャ・圧縮・転送・復号・描画を経て端末側の座標 (400, 300) の画素が変わるまで、単調時計で測ります。画素の確認間隔は約 1 ms で、OS のスケジューリングの影響を受けます。各 fps でデスクトップ→Web→Web→デスクトップの順に 4 回起動し、各回 4 回のウォームアップ後、80〜160 ms のランダムな待ち時間を挟んで 25 回計測しました。
+
+実際のゲームの処理、物理キーボード、液晶の表示遅延、インターネットの遅延は含みません。単色画面は圧縮しやすく、仮想環境ではブラウザの描画負荷や CPU の取り合いにも影響されます。実機の GPU、WebRTC、異なる PC 間で同じ差が出るとは限りません。
+
+## 開発者向けの再測定
+
+Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.1) から取得できます。ポート 17443 を空けてください。
+
+```sh
+mkdir -p artifacts/bench-host
+tar -xzf remote-game-linux-host.tar.gz -C artifacts/bench-host
+(cd src/Web && npm ci)
+dotnet build src/Desktop -c Release
+export RG_TEST_HOST="$PWD/artifacts/bench-host/Host.dll"
+export CHROMIUM="$(command -v chromium)"
+FPS=30 python3 tests/desktop_latency.py > artifacts/30.csv
+FPS=60 python3 tests/desktop_latency.py > artifacts/60.csv
+```
+
+テストは一時証明書と一時パスワードを使います。ブラウザの証明書エラーを無視する設定はこのローカル試験の使い捨てプロファイルだけに適用します。CI では各回 3 件で応答を確認し、速度の合否判定は行いません。

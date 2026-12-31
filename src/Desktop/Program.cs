@@ -1,0 +1,225 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using static Native;
+
+if (args.Length == 0 || !Uri.TryCreate(args[0], UriKind.Absolute, out var host) ||
+    host.Scheme != "https" || host.UserInfo != "" || host.PathAndQuery != "/" || host.Fragment != "" ||
+    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps")))
+{
+    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps]");
+    return 2;
+}
+int height = args.Contains("--1080p") ? 1080 : 720, width = height * 16 / 9;
+int fps = args.Contains("--60fps") ? 60 : 30;
+var origin = host.GetLeftPart(UriPartial.Authority);
+var cookies = new CookieContainer();
+using var http = new HttpClient(new HttpClientHandler { CookieContainer = cookies, AllowAutoRedirect = false })
+    { BaseAddress = host, Timeout = TimeSpan.FromSeconds(8) };
+http.DefaultRequestHeaders.Add("Origin", origin);
+using var stop = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+using var control = new ClientWebSocket();
+using var video = new ClientWebSocket();
+using var audio = new ClientWebSocket();
+bool loggedIn = false, armed = false;
+using var player = new Player(width, height);
+try
+{
+    var login = Post("login", new { password = Password() });
+    loggedIn = true;
+    bool sound = !args.Contains("--mute") && (!login.TryGetProperty("linuxHost", out var linux)
+        || !linux.GetBoolean() || login.GetProperty("linuxAudio").GetBoolean());
+    player.Start(sound);
+    var start = Post("start", new { mode = "WSS", codec = "H264", height, fps, min = 2,
+        target = 4, max = 6, auto = false, audio = sound, display = 0 });
+    int generation = start.GetProperty("generation").GetInt32();
+    var tickets = start.GetProperty("tickets");
+    Task Connect(ClientWebSocket socket, string role) => Open(socket, role, tickets.GetProperty(role).GetString()!);
+    Task.WhenAll(Connect(control, "control"), Connect(video, "video"),
+        sound ? Connect(audio, "audio") : Task.CompletedTask).GetAwaiter().GetResult();
+
+    var picture = new byte[4194304 + 28];
+    var samples = new byte[4096 + 28];
+    var messages = new byte[65536];
+    var nextVideo = Receive(video, picture);
+    var nextAudio = sound ? Receive(audio, samples) : null;
+    var nextMessage = Receive(control, messages);
+    long ping = 0, heartbeat = 0, lastFrame = Environment.TickCount64;
+    Event? motion = null;
+    long nextMotion = 0;
+    bool ready = false, shown = false, quit = false;
+    while (!quit && !stop.IsCancellationRequested)
+    {
+        long now = Environment.TickCount64;
+        if (nextMessage.IsCompleted)
+        {
+            var msg = JsonSerializer.Deserialize<JsonElement>(messages.AsSpan(0, nextMessage.GetAwaiter().GetResult()));
+            if (msg.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
+            if (msg.TryGetProperty("ready", out var state)) ready = state.GetBoolean();
+            nextMessage = Receive(control, messages);
+        }
+        if (nextVideo.IsCompleted)
+        {
+            int length = Payload(picture, nextVideo.GetAwaiter().GetResult(), 1, generation);
+            if (player.Video(picture, length)) { shown = true; lastFrame = now; }
+            nextVideo = Receive(video, picture);
+        }
+        if (nextAudio?.IsCompleted == true)
+        {
+            player.Audio(samples, Payload(samples, nextAudio.GetAwaiter().GetResult(), 2, generation));
+            nextAudio = Receive(audio, samples);
+        }
+        if (now - lastFrame > (shown ? 12000 : 60000)) throw new TimeoutException("Video timeout");
+        if (now >= ping)
+        {
+            Send(JsonSerializer.SerializeToUtf8Bytes(new { ping = now, rtt = 0, loss = 0, queue = 0 }), WebSocketMessageType.Text);
+            ping = now + 1000;
+        }
+        while (SDL_PollEvent(out var e) != 0)
+        {
+            if (e.type == 0x100) { quit = true; break; }
+            if (e.type == 0x200 && e.windowEvent == 13 || e.type == 0x300 && e.scan == 41)
+            {
+                if (armed) Send([1, 0]);
+                motion = null;
+                armed = false;
+                player.SetArmed(false);
+                continue;
+            }
+            if (e.type == 0x300 && e.scan == 68 && e.repeat == 0) player.ToggleFull();
+            if (!ready || !shown) continue;
+            if (e.type == 0x401 && !armed)
+            {
+                armed = true;
+                player.SetArmed(true);
+                Send([1, 1]);
+                heartbeat = now + 100;
+            }
+            if (!armed) continue;
+            if (e.type is 0x300 or 0x301 && e.repeat == 0 && Key(e.scan) is byte key)
+                Send([1, 4, key, (byte)(e.type == 0x300 ? 1 : 0)]);
+            if (e.type == 0x400) motion = e;
+            if (e.type is 0x401 or 0x402 && e.button is >= 1 and <= 3)
+            {
+                motion = null;
+                Move(e);
+                Send([1, 5, (byte)(e.button - 1), (byte)(e.type == 0x401 ? 1 : 0)]);
+            }
+            if (e.type == 0x403 && e.x != 0) Send([1, 7, (byte)(e.x > 0 ? 1 : 0)]);
+        }
+        // Coalesce high-rate mice below the host's 500 input packets/s limit.
+        if (armed && motion is Event latest && now >= nextMotion)
+        {
+            Move(latest);
+            motion = null;
+            nextMotion = now + 4;
+        }
+        if (armed && now >= heartbeat) { Send([1, 1]); heartbeat = now + 100; }
+        Thread.Sleep(1);
+    }
+    return 0;
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 1;
+}
+finally
+{
+    if (armed && control.State == WebSocketState.Open)
+        try { Send([1, 0]); } catch (Exception) { }
+    stop.Cancel();
+    control.Abort();
+    audio.Abort();
+    video.Abort();
+    if (loggedIn)
+        try { using var reply = http.PostAsync("api/logout", null).GetAwaiter().GetResult(); }
+        catch (HttpRequestException) { }
+        catch (OperationCanceledException) { }
+}
+
+JsonElement Post(string route, object body)
+{
+    using var response = http.PostAsJsonAsync("api/" + route, body, stop.Token).GetAwaiter().GetResult();
+    response.EnsureSuccessStatusCode();
+    return response.Content.ReadFromJsonAsync<JsonElement>(stop.Token).GetAwaiter().GetResult();
+}
+
+async Task Open(ClientWebSocket socket, string role, string ticket)
+{
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+    deadline.CancelAfter(10000);
+    socket.Options.Cookies = cookies;
+    socket.Options.SetRequestHeader("Origin", origin);
+    var uri = new UriBuilder(host) { Scheme = "wss", Path = "/api/ws/" + role }.Uri;
+    await socket.ConnectAsync(uri, deadline.Token);
+    await socket.SendAsync(Encoding.ASCII.GetBytes(ticket), WebSocketMessageType.Text, true, deadline.Token);
+}
+
+async Task<int> Receive(ClientWebSocket socket, byte[] data)
+{
+    int used = 0;
+    while (used < data.Length)
+    {
+        var part = await socket.ReceiveAsync(data.AsMemory(used), stop.Token);
+        if (part.MessageType != (socket == control ? WebSocketMessageType.Text : WebSocketMessageType.Binary))
+            throw new IOException("Socket closed or invalid packet");
+        used += part.Count;
+        if (part.EndOfMessage) return used;
+    }
+    throw new InvalidDataException("Packet too large");
+}
+
+void Move(Event e)
+{
+    var move = new byte[] { 1, 6, 0, 0, 0, 0, 0 };
+    BinaryPrimitives.WriteUInt16LittleEndian(move.AsSpan(3), Position(e.x, width));
+    BinaryPrimitives.WriteUInt16LittleEndian(move.AsSpan(5), Position(e.y, height));
+    Send(move);
+}
+
+void Send(byte[] packet, WebSocketMessageType type = WebSocketMessageType.Binary)
+{
+    using var timeout = new CancellationTokenSource(1000);
+    control.SendAsync(packet, type, true, timeout.Token).GetAwaiter().GetResult();
+}
+
+static int Payload(byte[] data, int size, byte kind, int generation)
+{
+    if (size <= 28 || data[0] != 1 || data[1] != kind || BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(2)) > 1 ||
+        BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4)) != generation ||
+        BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(24)) != size - 28)
+        throw new InvalidDataException("Invalid media header");
+    return size - 28;
+}
+
+static string Password()
+{
+    Console.Write("Host password: ");
+    if (Console.IsInputRedirected) return Console.ReadLine() ?? "";
+    var value = new StringBuilder();
+    while (true)
+    {
+        var k = Console.ReadKey(true);
+        if (k.Key == ConsoleKey.Enter) { Console.WriteLine(); return value.ToString(); }
+        if (k.Key == ConsoleKey.Backspace && value.Length > 0) value.Length--;
+        else if (!char.IsControl(k.KeyChar)) value.Append(k.KeyChar);
+    }
+}
+
+static ushort Position(int point, int extent) => (ushort)(Math.Clamp(point, 0, extent - 1) * 65535 / (extent - 1));
+static byte? Key(int scan) => scan switch
+{
+    >= 4 and <= 29 => (byte)(scan + 61),
+    >= 30 and <= 38 => (byte)(scan + 19), 39 => 48,
+    >= 58 and <= 69 when scan != 68 => (byte)(scan + 54),
+    40 => 13, 42 => 8, 43 => 9, 44 => 32, 45 => 189, 46 => 187, 47 => 219, 48 => 221,
+    49 => 220, 51 => 186, 52 => 222, 53 => 192, 54 => 188, 55 => 190, 56 => 191,
+    73 => 45, 74 => 36, 75 => 33, 76 => 46, 77 => 35, 78 => 34,
+    79 => 39, 80 => 37, 81 => 40, 82 => 38,
+    224 or 228 => 17, 225 or 229 => 16, 226 or 230 => 18, _ => null
+};
