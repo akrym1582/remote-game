@@ -34,6 +34,27 @@ export class Stream {
   private screen?: ReturnType<typeof renderer>;
   private latest?: VideoFrame;
   private raf = 0;
+  private decodedAt = 0;
+  private drawWait = 0;
+  private drawCount = 0;
+  private drawLatest = () => {
+    this.raf = 0;
+    const frame = this.latest;
+    this.latest = undefined;
+    if (!frame) return;
+    const wait = performance.now() - this.decodedAt;
+    try {
+      if (this.screen!.draw(frame)) {
+        this.drawWait += wait;
+        this.info.drawWaitMs = this.drawWait / ++this.drawCount;
+        this.info.drawSamples = this.drawCount;
+      } else this.info.drops = Number(this.info.drops) + 1;
+    } catch {
+      this.error("描画失敗");
+    } finally {
+      frame.close();
+    }
+  };
   private timer = 0;
   private frames = 0;
   private videoPts = 0;
@@ -139,6 +160,13 @@ export class Stream {
     this.el.replaceChildren(v);
     this.info.renderer = "video compositor";
     pc.ontrack = (e) => {
+      if (!this.s.stable && e.track.kind === "video" && "jitterBufferTarget" in e.receiver) {
+        try {
+          e.receiver.jitterBufferTarget = 0;
+        } catch {
+          // Some browsers expose the hint but reject changes.
+        }
+      }
       stream.addTrack(e.track);
       if (e.track.kind === "audio") this.info.audio = "Opus";
       v.play().catch(() => {
@@ -248,19 +276,9 @@ export class Stream {
             this.info.drops = Number(this.info.drops) + 1;
           }
           this.latest = f;
-          if (!this.raf)
-            this.raf = requestAnimationFrame(() => {
-              this.raf = 0;
-              const frame = this.latest!;
-              this.latest = undefined;
-              try {
-                if (!this.screen!.draw(frame)) this.info.drops = Number(this.info.drops) + 1;
-              } catch {
-                this.error("描画失敗");
-              } finally {
-                frame.close();
-              }
-            });
+          this.decodedAt = performance.now();
+          if (!this.s.stable) this.drawLatest();
+          else if (!this.raf) this.raf = requestAnimationFrame(this.drawLatest);
         },
       });
       this.decoder.configure(config);
@@ -361,6 +379,9 @@ export class Stream {
               );
               received = r.packetsReceived;
               lost = r.packetsLost;
+              if (r.jitterBufferEmittedCount && Number.isFinite(r.jitterBufferDelay))
+                this.info.jitterBufferMs =
+                  (1000 * r.jitterBufferDelay) / r.jitterBufferEmittedCount;
               this.info.jitter = r.jitter * 1000;
               this.info.drops = r.framesDropped;
               this.info.decode = r.framesDecoded

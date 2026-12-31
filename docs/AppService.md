@@ -4,10 +4,10 @@
 
 ## 1. ダウンロード
 
-[App Service 検証版](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-appservice.1) から次の 2 ファイルを取得します。
+[App Service 検証版](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.2) から次のファイルを取得します。
 
 - remote-game-appservice.zip はそのまま Azure にアップロードします。
-- remote-game-vm-tools.zip はゲーム VM で展開します。Run-AppServiceBackend.ps1 を [Windows 版](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.1) の展開先で Host.exe の隣に置きます。配布物は未署名です。出所と SHA256SUMS.txt を確認してください。
+- remote-game-vm-tools.zip はゲーム VM で展開します。Run-AppServiceBackend.ps1 を [Windows 版](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.2) の展開先で Host.exe の隣に置きます。配布物は未署名です。出所と SHA256SUMS.txt を確認してください。
 
 ## 2. Azure ポータルで入口を準備
 

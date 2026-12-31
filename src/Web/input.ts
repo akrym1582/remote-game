@@ -1,5 +1,5 @@
 import type { Settings } from "./model";
-export const buttons = new Map<number, number>();
+const buttons = new Map<number, number>();
 export const sticks = [0, 0, 0, 0];
 export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => void) {
   const ac = new AbortController(),
@@ -110,6 +110,9 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     last = now;
     if (pos) send(pos);
     pos = undefined;
+    sendPad(now);
+  }
+  function sendPad(now: number) {
     const pad = s.pad ? navigator.getGamepads?.().find(Boolean) : null;
     connected = !!pad;
     const value = (i: number) =>
@@ -146,6 +149,13 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
   return {
     arm,
     release,
+    button(index: number, down: boolean) {
+      if (!enabled || buttons.has(index) === down) return;
+      if (down) buttons.set(index, 1);
+      else buttons.delete(index);
+      // Preserve taps that start and end between two animation frames.
+      sendPad(performance.now());
+    },
     fit(value: string) {
       s.fit = value;
     },

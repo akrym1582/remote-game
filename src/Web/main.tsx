@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { defaults, presets, valid, candidates, endpoint, type Settings } from "./model";
-import { buttons, sticks } from "./input";
+import { sticks } from "./input";
 import { Stream, post, Denied, type Stats } from "./stream";
 import "./style.css";
 
@@ -31,7 +31,7 @@ function load<T>(name: string, initial: T): T {
 function save(name: string, value: unknown) {
   localStorage.setItem("rg.1." + name, JSON.stringify(value));
 }
-function Pad({ arm }: { arm: () => void }) {
+function Pad({ arm, button }: { arm: () => void; button: (i: number, down: boolean) => void }) {
   function stick(i: number, e: PointerEvent<HTMLButtonElement>) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -67,9 +67,9 @@ function Pad({ arm }: { arm: () => void }) {
                   onPointerDown={(e) => {
                     arm();
                     e.currentTarget.setPointerCapture(e.pointerId);
-                    buttons.set(i, 1);
+                    button(i, true);
                   }}
-                  onLostPointerCapture={() => buttons.delete(i)}
+                  onLostPointerCapture={() => button(i, false)}
                 >
                   {name}
                 </button>
@@ -431,7 +431,12 @@ function App() {
             </button>
           </nav>
           {busy && <div className="notice">{status}</div>}
-          {settings.touch && <Pad arm={() => session.current?.input?.arm()} />}
+          {settings.touch && (
+            <Pad
+              arm={() => session.current?.input?.arm()}
+              button={(i, down) => session.current?.input?.button(i, down)}
+            />
+          )}
           {show && (
             <div className="stats">
               {status}
