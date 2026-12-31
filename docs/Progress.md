@@ -21,3 +21,7 @@
 - 画面番号は既定 GPU 上の出力です。絶対マウスは主画面を想定します。異なる縦横比、複数画面、HDR、アダプター間コピーの保証はありません。画面喪失時は接続を作り直します。仮想画面が必要なヘッドレス構成は未完です。
 - GPU 能力は試行による判定です。設定は 720p/1080p、30/60 fps、2〜30 Mbps に限定しています。解像度・FPS の自動低下、OS 別のキーボード再割り当て、長時間ドリフト補正、直接の GPU コピー・処理時間計測は残っています。
 - ホストと実際の端末を接続する試験、Windows/WDK ビルド、署名、実測手順は [検証表](TestMatrix.md) と [環境準備](EnvironmentSetup.md) を参照してください。
+
+## GitHub Actions の確認
+
+ホストとテストの両方で net10.0 を指定し、global.json から .NET SDK 10.0.404 を選択します。Windows Server 2022 と Ubuntu 24.04 の CI ログで .NET 10 による xUnit テスト全 6 件の成功を確認しました。Windows の改行差は .gitattributes で修正し、Web の検査も通過しました。Windows SDK による C++ 翻訳単位の検査と FFmpeg 実 DLL を使った Windows 実機試験は別工程です。
