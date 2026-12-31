@@ -1,12 +1,18 @@
 # Disposable GitHub-hosted Windows Server only. Never modify a developer workstation.
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'CI only' }
-Install-WindowsFeature Web-Server,Web-WebSockets -ErrorAction Stop | Out-Null
+$ProgressPreference='SilentlyContinue'
+Write-Output 'Enable IIS and WebSocket Protocol'
+Install-WindowsFeature Web-Server,Web-WebSockets,Web-Scripting-Tools -ErrorAction Stop | Out-Null
 $bundle="$env:TEMP\hosting.exe"
-Invoke-WebRequest 'https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.15/dotnet-hosting-10.0.15-win.exe' -UseBasicParsing -OutFile $bundle
+Write-Output 'Download Hosting Bundle'
+curl.exe --fail --location --silent --show-error --max-time 120 'https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.15/dotnet-hosting-10.0.15-win.exe' -o $bundle
+if ($LASTEXITCODE) { throw 'Bundle download failed' }
 $signature=Get-AuthenticodeSignature $bundle
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Hosting Bundle signature' }
-$install=Start-Process $bundle -ArgumentList '/quiet /norestart' -Wait -PassThru
+Write-Output 'Install Hosting Bundle'
+$install=Start-Process $bundle -ArgumentList '/quiet /norestart' -PassThru
+if (!$install.WaitForExit(180000)) { throw 'Bundle installation timed out' }
 if ($install.ExitCode -notin 0,3010) { throw "Hosting Bundle exit $($install.ExitCode)" }
 Restart-Service WAS -Force
 Start-Service W3SVC
