@@ -1,0 +1,42 @@
+name: Publish low latency alpha 2
+on:
+  push:
+    branches: [codex/publish-alpha-2]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c9d13e78ed654dd45ddf11d003310227d769f208
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: dotnet restore --locked-mode && dotnet test --no-restore
+      - run: ./tools/Build-AppService.ps1
+        shell: pwsh
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0-alpha.1 --pattern remote-game-win-x64-unsigned.zip
+          echo 'c1abddf18171e291fa5c210e5a51887a643c46b0cab8905373922996b41e064f  remote-game-win-x64-unsigned.zip' | sha256sum -c -
+          unzip -q remote-game-win-x64-unsigned.zip -d /tmp/rg-host -x 'wwwroot/*'
+          cp -R src/Web/dist /tmp/rg-host/wwwroot
+          root="$PWD"
+          (cd /tmp/rg-host && zip -qr "$root/artifacts/remote-game-win-x64-unsigned.zip" .)
+          zip -j artifacts/remote-game-vm-tools.zip tools/Run-AppServiceBackend.ps1 docs/AppService.md LICENSE
+          cd artifacts
+          for file in remote-game-*.zip; do unzip -t "$file"; done
+          sha256sum remote-game-*.zip > SHA256SUMS.txt
+          gh release create v0.1.0-alpha.2 remote-game-*.zip SHA256SUMS.txt --prerelease --target "$(git rev-parse HEAD)" --title 'Remote Game v0.1.0-alpha.2 | ブラウザー低遅延化' --notes 'WSS の即時描画、WebRTC の映像バッファー短縮要求、タッチボタンの即時送信を追加。映像が乱れる場合は「安定性優先」をオンにしてください。
+
+          - [Windows 直接接続](https://github.com/akrym1582/remote-game/blob/v0.1.0-alpha.2/README.md) は remote-game-win-x64-unsigned.zip を展開してください。alpha.1 の Windows バイナリと更新版 Web 画面を同梱しています。IIS 専用モードは含みません。
+          - [App Service](https://github.com/akrym1582/remote-game/blob/v0.1.0-alpha.2/docs/AppService.md) は remote-game-appservice.zip を再デプロイしてください。VM 用の手順とスクリプトは remote-game-vm-tools.zip にあります。
+
+          未署名の検証版です。[合成試験](https://github.com/akrym1582/remote-game/blob/v0.1.0-alpha.2/docs/Benchmark.md) は操作から画面表示までの総遅延を含みません。'
