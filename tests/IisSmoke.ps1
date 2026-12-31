@@ -18,7 +18,7 @@ Restart-Service WAS -Force
 Start-Service W3SVC
 $cert=New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My
 Export-Certificate -Cert $cert -FilePath "$env:TEMP\front.cer" | Out-Null
-Import-Certificate -FilePath "$env:TEMP\front.cer" -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+Import-Certificate -FilePath "$env:TEMP\front.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 dotnet dev-certs https -ep "$env:TEMP\backend.cer"
 if ($LASTEXITCODE) {throw 'Backend certificate export'}
 ./tools/Setup-IIS.ps1 -DnsName localhost -Thumbprint $cert.Thumbprint -BackendCertificate "$env:TEMP\backend.cer" -Port 7543
@@ -30,10 +30,10 @@ $hostProcess=Start-Process dotnet -ArgumentList "src/Host/bin/Debug/net10.0/Host
 try {
  Start-Sleep 4
  $headers=@{Origin=$origin}
- $login=Invoke-WebRequest "$origin/api/login" -UseBasicParsing -Headers $headers -Method Post -ContentType application/json -Body (@{password=$password}|ConvertTo-Json) -SessionVariable session
+ $login=Invoke-WebRequest -TimeoutSec 30 "$origin/api/login" -UseBasicParsing -Headers $headers -Method Post -ContentType application/json -Body (@{password=$password}|ConvertTo-Json) -SessionVariable session
  if ($login.StatusCode -ne 200) { throw 'Login failed' }
  $settings=@{mode='WSS';codec='H264';height=720;fps=30;min=2;target=4;max=6;auto=$true;audio=$false;display=0}
- $stream=Invoke-RestMethod "$origin/api/start" -Headers $headers -WebSession $session -Method Post -ContentType application/json -Body ($settings|ConvertTo-Json)
+ $stream=Invoke-RestMethod -TimeoutSec 30 "$origin/api/start" -Headers $headers -WebSession $session -Method Post -ContentType application/json -Body ($settings|ConvertTo-Json)
  $ws=New-Object Net.WebSockets.ClientWebSocket
  $ws.Options.Cookies=$session.Cookies
  $ws.Options.SetRequestHeader('Origin',$origin)
@@ -42,6 +42,6 @@ try {
  $bytes=[Text.Encoding]::UTF8.GetBytes($stream.tickets.video)
  $ws.SendAsync([ArraySegment[byte]]::new($bytes),[Net.WebSockets.WebSocketMessageType]::Text,$true,$timeout.Token).GetAwaiter().GetResult()
  $ws.Dispose()
- Invoke-WebRequest "$origin/api/logout" -UseBasicParsing -Headers $headers -WebSession $session -Method Post | Out-Null
+ Invoke-WebRequest -TimeoutSec 30 "$origin/api/logout" -UseBasicParsing -Headers $headers -WebSession $session -Method Post | Out-Null
  Write-Output 'IIS HTTPS login, start, WebSocket upgrade and logout passed'
 } finally { Stop-Process -Id $hostProcess.Id -ErrorAction SilentlyContinue }
