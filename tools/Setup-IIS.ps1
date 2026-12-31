@@ -23,6 +23,8 @@ Copy-Item "$Publish\*" $SiteRoot -Recurse
 [IO.File]::WriteAllBytes("$SiteRoot\backend.cer",$public.RawData)
 @{PublicOrigin=$origin} | ConvertTo-Json | Set-Content "$SiteRoot\appsettings.json" -Encoding UTF8
 New-WebAppPool -Name RemoteGameProxy | Out-Null
+icacls.exe $SiteRoot /grant "IIS AppPool\RemoteGameProxy:(OI)(CI)RX" "*S-1-5-17:(OI)(CI)RX" | Out-Null
+if ($LASTEXITCODE) { throw "IIS read permission setup failed" }
 Set-ItemProperty IIS:\AppPools\RemoteGameProxy -Name managedRuntimeVersion -Value ''
 New-Website -Name RemoteGameProxy -PhysicalPath $SiteRoot -ApplicationPool RemoteGameProxy -Port $Port -HostHeader $DnsName -Ssl -SslFlags 1 | Out-Null
 $binding=Get-WebBinding -Name RemoteGameProxy -Protocol https

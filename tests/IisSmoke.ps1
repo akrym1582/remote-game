@@ -24,6 +24,7 @@ if ($LASTEXITCODE) {throw 'Backend certificate export'}
 ./tools/Setup-IIS.ps1 -DnsName localhost -Thumbprint $cert.Thumbprint -BackendCertificate "$env:TEMP\backend.cer" -Port 7543
 $origin='https://localhost:7543'
 $password=[guid]::NewGuid().ToString()
+$OutputEncoding=[Text.UTF8Encoding]::new($false)
 $password | dotnet src/Host/bin/Debug/net10.0/Host.dll password
 if ($LASTEXITCODE) {throw 'Password setup'}
 $hostProcess=Start-Process dotnet -ArgumentList "src/Host/bin/Debug/net10.0/Host.dll --IisBackend=true --Origin=$origin" -PassThru
@@ -44,4 +45,8 @@ try {
  $ws.Dispose()
  Invoke-WebRequest -TimeoutSec 30 "$origin/api/logout" -UseBasicParsing -Headers $headers -WebSession $session -Method Post | Out-Null
  Write-Output 'IIS HTTPS login, start, WebSocket upgrade and logout passed'
+} catch {
+ netsh http flush logbuffer | Out-Null
+ Get-ChildItem C:\inetpub\logs\LogFiles -Filter *.log -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 3 }
+ throw
 } finally { Stop-Process -Id $hostProcess.Id -ErrorAction SilentlyContinue }
