@@ -43,6 +43,7 @@ try
         sound ? Connect(audio, "audio") : Task.CompletedTask).GetAwaiter().GetResult();
 
     var picture = new byte[4194304 + 28];
+    var spare = new byte[picture.Length];
     var samples = new byte[4096 + 28];
     var messages = new byte[65536];
     var nextVideo = Receive(video, picture);
@@ -61,12 +62,6 @@ try
             if (msg.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
             if (msg.TryGetProperty("ready", out var state)) ready = state.GetBoolean();
             nextMessage = Receive(control, messages);
-        }
-        if (nextVideo.IsCompleted)
-        {
-            int length = Payload(picture, nextVideo.GetAwaiter().GetResult(), 1, generation);
-            if (player.Video(picture, length)) { shown = true; lastFrame = now; }
-            nextVideo = Receive(video, picture);
         }
         if (nextAudio?.IsCompleted == true)
         {
@@ -119,7 +114,24 @@ try
             nextMotion = now + 4;
         }
         if (armed && now >= heartbeat) { Send([1, 1]); heartbeat = now + 100; }
-        Thread.Sleep(1);
+        // Preserve H.264 references but avoid presenting stale frames. Bound catch-up
+        // so a busy stream cannot starve keyboard, mouse or audio processing.
+        bool present = false;
+        for (int i = 0; i < 4 && nextVideo.IsCompleted; i++)
+        {
+            int length = Payload(picture, nextVideo.GetAwaiter().GetResult(), 1, generation);
+            nextVideo = Receive(video, spare);
+            present |= player.Decode(picture, length);
+            (picture, spare) = (spare, picture);
+        }
+        if (present)
+        {
+            player.Present();
+            shown = true;
+            lastFrame = now;
+        }
+        if (!nextVideo.IsCompleted && !nextMessage.IsCompleted && nextAudio?.IsCompleted != true)
+            Thread.Sleep(1);
     }
     return 0;
 }

@@ -50,8 +50,9 @@ def bright():
 
 def measure(client, run):
     xt = c.CDLL("libXtst.so.6")
+    desktop = os.getenv("RG_TEST_DESKTOP", "src/Desktop/bin/Release/net10.0/RemoteGame.Desktop.dll")
     command = (["node", "tests/desktop_browser.cjs"] if client == "web" else
-               ["dotnet", "src/Desktop/bin/Release/net10.0/RemoteGame.Desktop.dll", origin, "--mute"])
+               ["dotnet", desktop, origin, "--mute"])
     if client == "desktop" and os.getenv("FPS") == "60":
         command.append("--60fps")
     with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, start_new_session=True) as app:
@@ -116,7 +117,8 @@ def trial(client, run, folder):
 if sys.argv[1] == "host":
     threading.Thread(target=react, daemon=True).start()
     print("client,run,sample,ms", flush=True)
-    for run, client in enumerate(["desktop", "web", "web", "desktop"], 1):
+    clients = ["desktop"] if os.getenv("DESKTOP_ONLY") == "1" else ["desktop", "web", "web", "desktop"]
+    for run, client in enumerate(clients, 1):
         with tempfile.TemporaryDirectory() as temp:
             trial(client, run, Path(temp))
 else:

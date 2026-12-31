@@ -43,6 +43,8 @@ static class Native
     [DllImport("avcodec")] public static extern int avcodec_send_packet(nint ctx, nint packet);
     [DllImport("avcodec")] public static extern int avcodec_receive_frame(nint ctx, nint frame);
     [DllImport("avutil")] public static extern nint av_frame_alloc();
+    [DllImport("avutil")] public static extern void av_frame_move_ref(nint dst, nint src);
+    [DllImport("avutil")] public static extern void av_frame_unref(nint frame);
     [DllImport("avutil")] public static extern void av_frame_free(ref nint frame);
     [DllImport("avutil")] public static extern nint av_mallocz(nuint bytes);
     [DllImport("avutil")] public static extern void av_free(nint data);

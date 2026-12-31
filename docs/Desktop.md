@@ -56,3 +56,18 @@ FPS=60 python3 tests/desktop_latency.py > artifacts/60.csv
 ```
 
 テストは一時証明書と一時パスワードを使います。ブラウザの証明書エラーを無視する設定はこのローカル試験の使い捨てプロファイルだけに適用します。CI では各回 3 件で応答を確認し、速度の合否判定は行いません。
+
+## 描画最適化後の再測定
+
+同じ Linux ホストで旧版 bc09aaf と最適化版を比較しました。上のブラウザ比較は最適化前の別試験です。今回の試験では映像の次のパケットを先読みし、最大 4 枚ずつ順に復号して最新の 1 枚だけを描画します。入力処理を描画より先に実行します。受信バッファは約 4 MiB 増えます。
+
+|設定|旧版 中央値 / P95|最適化版 中央値 / P95|
+|---|---|---|
+|720p 30 fps|[40.9 / 75.2 ms](results/desktop-old30.csv)|[35.3 / 58.0 ms](results/desktop-new30.csv)|
+|720p 60 fps|[22.3 / 40.3 ms](results/desktop-old60.csv)|[18.9 / 31.6 ms](results/desktop-new60.csv)|
+
+同じ Xvfb 手順で起動後 4 秒待ち、各 1 起動 50 件。実行順は新60、旧60、旧30、新30。旧版でも前回の数百 ms の遅れは再現していません。仮想環境の負荷に左右されるため長時間の安定性は未確認です。上記の手順で環境変数を設定後、次のように各版を測れます。
+
+```sh
+DESKTOP_ONLY=1 SAMPLES=50 FPS=60 RG_TEST_DESKTOP=/path/to/RemoteGame.Desktop.dll python3 tests/desktop_latency.py
+```
