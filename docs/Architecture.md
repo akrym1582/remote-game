@@ -1,6 +1,34 @@
 # アーキテクチャ
 
-配信ホストは **Windows の対話セッション専用**です。映像取得は DXGI / D3D11、音声取得は WASAPI、キーボードとマウスは SendInput を使います。Linux では開発、認証・プロキシの試験、ブラウザー試験ができます。Linux のゲーム画面・音声の配信と入力制御には未対応です。Linux 端末は対応ブラウザーから視聴・操作する側として使えます。
+Windows 配信ホストは対話セッションで動作します。映像取得は DXGI / D3D11、音声取得は WASAPI、キーボードとマウスは SendInput を使います。Linux は [X11 / Wayland 配信ホスト](LinuxHost.md) を検証中です。Linux 端末は対応ブラウザーから視聴・操作する側としても使えます。
+
+## Linux X11 / Wayland ホスト（検証版）
+
+```mermaid
+flowchart LR
+    Browser["操作端末のブラウザー"]
+    Host["Linux Host.dll<br/>認証・配信・入力制御"]
+    FFmpeg["FFmpeg + libx264"]
+    X11["専用 X11 セッション"]
+    Pulse["PulseAudio 出力モニター"]
+    Portal["RemoteDesktop ポータル<br/>モニター選択・入力許可"]
+    GST["PipeWire + GStreamer"]
+    RTC["rtc · Pion"]
+    Pad["libevdev · /dev/uinput"]
+    Portal -->|"許可した画面"| GST
+    GST -->|"H.264"| Host
+    Host -->|"キー・ポインター"| Portal
+    Host -->|"任意の仮想パッド"| Pad
+    Host <-->|"メディア・制御"| RTC
+    RTC <-->|"WebRTC · 直接または TURN"| Browser
+    X11 -->|"x11grab"| FFmpeg
+    Pulse -->|"48 kHz PCM"| FFmpeg
+    FFmpeg -->|"H.264 と PCM（別プロセス）"| Host
+    Host <-->|"HTTPS / WSS · H.264・Opus・入力"| Browser
+    Host -->|"XTEST · キーボードとマウス"| X11
+```
+
+以下は Windows ホストの構成です。
 
 ## 接続構成
 

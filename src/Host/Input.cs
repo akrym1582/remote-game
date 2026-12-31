@@ -23,8 +23,18 @@ public sealed class Hid : IGamepadBackend
     }
     public void Dispose() => h.Dispose();
 }
-public sealed class Broker(IGamepadBackend pad, int timeout = 250) : IDisposable
+public sealed class Broker : IDisposable
 {
+    readonly IGamepadBackend pad;
+    readonly int timeout;
+    readonly IDesktopInput? desktop;
+    public Broker(IGamepadBackend pad, int timeout = 250) : this(pad, timeout, null) { }
+    internal Broker(IGamepadBackend pad, int timeout, IDesktopInput? desktop)
+    {
+        this.pad = pad;
+        this.timeout = timeout;
+        this.desktop = desktop;
+    }
     [StructLayout(LayoutKind.Explicit, Size = 40)]
     struct Input
     {
@@ -92,6 +102,11 @@ public sealed class Broker(IGamepadBackend pad, int timeout = 250) : IDisposable
                     if (!armed)
                         return;
                     int x = ReadUInt16LittleEndian(p.AsSpan(3)), y = ReadUInt16LittleEndian(p.AsSpan(5));
+                    if (desktop != null)
+                    {
+                        desktop.Move(x, y, p[2] != 0);
+                        break;
+                    }
                     Inject(p[2] == 0 ? new()
                     {
                         x = x,
@@ -105,7 +120,9 @@ public sealed class Broker(IGamepadBackend pad, int timeout = 250) : IDisposable
                     });
                     break;
                 case 7 when p.Length == 3 && p[2] <= 1:
-                    if (armed)
+                    if (armed && desktop != null)
+                        desktop.Scroll(p[2] == 1);
+                    else if (armed)
                         Inject(new()
                         {
                             flags = 2048,
@@ -118,9 +135,11 @@ public sealed class Broker(IGamepadBackend pad, int timeout = 250) : IDisposable
             seen = now;
         }
     }
-    static void Button(byte b, bool down)
+    void Button(byte b, bool down)
     {
-        if (b < 3)
+        if (desktop != null)
+            desktop.Button(b, down);
+        else if (b < 3)
             Inject(new()
             {
                 flags = (down ? 2u : 4u) << (b == 1 ? 4 : b == 2 ? 2 : 0)
@@ -154,8 +173,12 @@ public sealed class Broker(IGamepadBackend pad, int timeout = 250) : IDisposable
             if (closed)
                 return;
             closed = true;
-            Release();
-            pad.Dispose();
+            try { Release(); }
+            finally
+            {
+                pad.Dispose();
+                desktop?.Dispose();
+            }
         }
     }
 }

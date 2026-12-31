@@ -4,7 +4,7 @@
 
 > **IIS 検証版**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。Windows 配布版 v0.1.0-alpha.2 には IIS 対応が含まれていません。
 
-Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側を「ホスト」と呼びます。配信ホストは Windows 専用です。Linux は対応ブラウザーを使う操作端末や開発・テスト環境として利用できます。接続の全体像は [アーキテクチャ図](docs/Architecture.md) にまとめています。
+Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側を「ホスト」と呼びます。Windows 配信ホストに加え、このブランチでは Linux の X11 / Wayland 配信ホストを試せます。対応範囲と準備は [Linux 配信ホスト](docs/LinuxHost.md) を参照してください。接続の全体像は [アーキテクチャ図](docs/Architecture.md) にまとめています。
 
 **[Windows 版をダウンロード（v0.1.0-alpha.2・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.2/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 

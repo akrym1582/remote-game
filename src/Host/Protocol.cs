@@ -21,17 +21,27 @@ public static class Wire
     {
         if (data.Length is < 1 or > 4194304 || type is not (1 or 2))
             throw new InvalidDataException();
-        byte[] p = new byte[28 + data.Length];
+        byte[] p = new byte[HeaderSize + data.Length];
+        WriteHeader(p, type, generation, seq, pts, duration, key);
+        data.CopyTo(p.AsSpan(HeaderSize));
+        return p;
+    }
+
+    public const int HeaderSize = 28;
+    public static void WriteHeader(Span<byte> p, byte type, int generation, uint seq, long pts, int duration, bool key)
+    {
+        int length = p.Length - HeaderSize;
+        if (length is < 1 or > 4194304 || type is not (1 or 2))
+            throw new InvalidDataException();
         p[0] = 1;
         p[1] = type;
         p[2] = (byte)(key ? 1 : 0);
-        WriteInt32LittleEndian(p.AsSpan(4), generation);
-        WriteUInt32LittleEndian(p.AsSpan(8), seq);
-        WriteInt64LittleEndian(p.AsSpan(12), pts);
-        WriteInt32LittleEndian(p.AsSpan(20), duration);
-        WriteInt32LittleEndian(p.AsSpan(24), data.Length);
-        data.CopyTo(p.AsSpan(28));
-        return p;
+        p[3] = 0;
+        WriteInt32LittleEndian(p[4..], generation);
+        WriteUInt32LittleEndian(p[8..], seq);
+        WriteInt64LittleEndian(p[12..], pts);
+        WriteInt32LittleEndian(p[20..], duration);
+        WriteInt32LittleEndian(p[24..], length);
     }
     public static async Task<byte[]> Receive(WebSocket socket, int max, CancellationToken ct)
     {

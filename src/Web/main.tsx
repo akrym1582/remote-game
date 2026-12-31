@@ -249,6 +249,18 @@ function Summary({ stats }: { stats: Stats }) {
     </>
   );
 }
+function waitForNetwork(delay: number) {
+  return new Promise<void>((resolve) => {
+    function finish() {
+      clearTimeout(timer);
+      window.removeEventListener("online", finish);
+      resolve();
+    }
+    const timer = window.setTimeout(finish, navigator.onLine ? delay : 25000);
+    window.addEventListener("online", finish);
+  });
+}
+
 function App() {
   const [hosts, setHosts] = useState<Record<string, string>>(() => load("hosts", {}));
   const [url, setUrl] = useState(location.origin),
@@ -265,6 +277,11 @@ function App() {
     pass = useRef<HTMLInputElement>(null);
   const session = useRef<Stream | null>(null),
     ice = useRef<RTCIceServer[]>([]),
+    linuxHost = useRef(false),
+    linuxRtc = useRef(false),
+    linuxPad = useRef(false),
+    wayland = useRef(false),
+    linuxAudio = useRef(false),
     context = useRef<AudioContext | undefined>(undefined),
     epoch = useRef(0);
   const dest = endpoint(url),
@@ -300,6 +317,7 @@ function App() {
   }
   useEffect(() => {
     window.addEventListener("pagehide", () => {
+      ++epoch.current;
       session.current?.close();
       navigator.sendBeacon("/api/logout");
     });
@@ -308,12 +326,25 @@ function App() {
     const id = ++epoch.current;
     session.current?.close();
     setBusy(true);
-    let recovered = false;
+    const delays = [250, 500, 1000, 2000, 4000, 4000];
+    let failures = 0;
     let reason = "",
       played = false;
-    const choices = candidates(s);
+    const choices = linuxHost.current
+      ? candidates({
+          ...s,
+          mode: linuxRtc.current ? s.mode : "WSS",
+          codec: "H264",
+          display: 0,
+          pad: linuxPad.current && s.pad,
+          auto: false,
+          audio: s.audio && linuxAudio.current,
+        })
+      : candidates(s);
+    const initial = [...choices];
     if (s.retry) choices.push(...choices.slice(-1));
-    for (const option of choices) {
+    while (choices.length) {
+      const option = choices.shift()!;
       let wasPlaying = false;
       if (epoch.current !== id) return;
       setStatus(reason + "  " + option.mode + " / " + option.codec + " 接続中");
@@ -323,12 +354,12 @@ function App() {
           played = true;
           wasPlaying = true;
           setBusy(false);
-          setStatus(reason);
+          setStatus("");
           setSettings(s);
           save("settings", s);
         });
         session.current = stream;
-        stream.start(ice.current, context.current).catch(resolve);
+        stream.start(ice.current, context.current, wayland.current).catch(resolve);
       });
       if (epoch.current !== id) return;
       session.current?.close();
@@ -338,11 +369,29 @@ function App() {
         stop(reason);
         return;
       }
-      if (wasPlaying && !recovered) {
-        recovered = true;
-        choices.splice(choices.indexOf(option) + 1, 0, { ...option });
+
+      if (played) {
+        if (wasPlaying && session.current?.stablePlayback) failures = 0;
+        if (failures >= delays.length) break;
+        if (wasPlaying) {
+          // Retry the actual working profile first, then try the other transport.
+          const alternatives = initial.filter(
+            (x) => x.mode !== option.mode && x.codec === option.codec,
+          );
+          choices.splice(0, choices.length, option, ...alternatives);
+        }
+        if (!choices.length) choices.push(option);
+        const delay = delays[failures++];
+        setStatus(reason + " ／ 再接続待ち " + failures + "/" + delays.length);
+        await waitForNetwork(delay);
+        if (epoch.current !== id) return;
+        if (!navigator.onLine) {
+          stop("ネットワーク接続を確認して再度ログインしてください");
+          return;
+        }
+        continue;
       }
-      await new Promise((r) => setTimeout(r, 750));
+      if (choices.length) await new Promise((resolve) => setTimeout(resolve, 750));
     }
     if (id !== epoch.current) return;
     if (rollback && !played) {
@@ -369,6 +418,11 @@ function App() {
       }
       const response = await post("login", { password: pwd });
       ice.current = response.ice;
+      linuxHost.current = response.linuxHost === true;
+      linuxRtc.current = response.linuxRtc === true;
+      linuxPad.current = response.linuxPad === true;
+      wayland.current = response.wayland === true;
+      linuxAudio.current = response.linuxAudio === true;
       setOnline(true);
       void connect(settings);
     } catch (e) {
@@ -431,7 +485,7 @@ function App() {
             </button>
           </nav>
           {busy && <div className="notice">{status}</div>}
-          {settings.touch && (
+          {settings.touch && (!linuxHost.current || linuxPad.current) && (
             <Pad
               arm={() => session.current?.input?.arm()}
               button={(i, down) => session.current?.input?.button(i, down)}
@@ -446,7 +500,11 @@ function App() {
                 <pre>{JSON.stringify(stats, null, 2)}</pre>
               </details>
               {stats.hid === false && (
-                <p>パッド未接続。署名済みドライバーと pad-broker の起動を確認してください。</p>
+                <p>
+                  {linuxHost.current
+                    ? "仮想パッドを使うにはホストで --gamepad を指定してください。"
+                    : "パッド未接続。署名済みドライバーと pad-broker の起動を確認してください。"}
+                </p>
               )}
               <p>通信量は概算です。Azure 課金量と異なります。</p>
               <a
@@ -455,7 +513,7 @@ function App() {
               >
                 JSON 保存
               </a>
-              {stats.mode === "WSS" && (
+              {stats.mode === "WSS" && (!linuxHost.current || linuxRtc.current) && (
                 <button onClick={() => connect({ ...settings, mode: "RTC" }, settings)}>
                   WebRTC 再試行
                 </button>
@@ -488,7 +546,7 @@ function App() {
                 <br />
                 接続する<span>.</span>
               </h1>
-              <p>ブラウザから Windows PC を操作</p>
+              <p>ブラウザからゲームホストを操作</p>
             </div>
             <form
               onSubmit={(e) => {

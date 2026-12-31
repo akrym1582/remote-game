@@ -45,3 +45,19 @@ WSS 即時描画、対応ブラウザーへの RTC 映像バッファー短縮�
 ### アーキテクチャ図
 
 直接接続・IIS・App Service の構成と、WSS・WebRTC の経路を [アーキテクチャ](Architecture.md) に記載。配信ホストの Windows 要件と Linux で利用できる範囲を明記。
+
+### Linux X11 ホスト（検証ブランチ）
+
+専用 X11 セッションのキャプチャ、libx264 による H.264、PulseAudio 出力モニターの Opus、XTEST のキーボードとマウスを既存の認証付き WSS に接続。分離した Xvfb と PulseAudio で画面の復号、トーンの復号、入力イベントとタイムアウト解放を確認。実ゲーム、GPU 性能、Wayland は未検証。[手順](LinuxHost.md)
+
+Linux 専用タグで、X11 の統合試験と配布ビルドに成功した成果物を GitHub のプレリリースへ公開する CI を追加。[公開手順](LinuxHost.md#メンテナー向けの公開手順)
+
+### Linux の Wayland・WebRTC・仮想パッド
+
+RemoteDesktop ポータル経由の画面共有・入力、Pion の同梱と RTC / WSS の切り替え、任意の libevdev 仮想パッドを追加。Xvfb とローカル TURN で Chromium の映像再生と音声トラック受信を確認。パッドの値とニュートラル復帰を単体試験。Wayland の実デスクトップと /dev/uinput の実デバイスは未検証。
+
+Wayland 用の GStreamer パイプラインは合成映像で H.264 エンコードと復号に成功。Linux 配布アーカイブを一時フォルダーで展開し、Xvfb 上の WSS 映像・音声・入力と、ローカル TURN を使う WebRTC 映像・音声トラックを確認。デバイス切断時の仮想パッド破棄とポータル終了処理を調整し、構成図に追加。
+
+### ホストの送信処理と再接続
+
+Linux の映像と両 OS の Opus 送信用バッファーを再利用し、Windows の映像取得後のコピーを 1 回削減。配信ごとに再接続期限を管理し、制御応答の監視と段階的な再試行を追加。分離した Xvfb・PulseAudio と Chromium で、TURN 経由の RTC 制御切断を 2 回（初回は再接続時に HTTP 503 を 1 回挿入）、WSS 制御応答の停止、ブラウザーのオフライン復帰、手動切断を確認。実回線の遅延や GPU 使用率は未測定。

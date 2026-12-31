@@ -133,6 +133,11 @@ app.MapPost("/api/login", (HttpContext c, Login body) =>
         });
         return Results.Ok(new
         {
+            linuxHost = LinuxHost.Enabled,
+            linuxRtc = LinuxHost.Enabled && File.Exists(Path.Combine(AppContext.BaseDirectory, "rtc")),
+            linuxPad = LinuxHost.Enabled && Environment.GetEnvironmentVariable("RemoteGamePad") == "1",
+            wayland = LinuxHost.UsesPortal,
+            linuxAudio = LinuxHost.Enabled && LinuxHost.Monitor != null,
             min = 2,
             max = 30,
             heights = new[] { 720, 1080 },
@@ -165,7 +170,7 @@ app.MapPost("/api/start", (HttpContext c, Settings s) =>
     {
         if (!Own(c))
             return Results.Unauthorized();
-        if (!s.Valid)
+        if (!s.Valid || LinuxHost.Enabled && !LinuxHost.Supports(s))
             return Results.BadRequest("unsupported settings");
         var stream = active!.Replace(s, ++generation);
         return Results.Ok(new
@@ -224,21 +229,16 @@ class Lease
 {
     public string Id { get; } = Tickets.New();
     readonly DateTime until = DateTime.UtcNow.AddHours(1);
-    long idle = Environment.TickCount64 + 30000;
-    public StreamRun? Run
-    {
-        get; private set;
-    }
-    public bool Alive => DateTime.UtcNow < until && (Run?.Connected == true || Environment.TickCount64 < Interlocked.Read(ref idle));
-    public void Stop()
-    {
-        Interlocked.Exchange(ref idle, 0);
-        Run?.Stop();
-    }
+    readonly long initialDeadline = Environment.TickCount64 + StreamRun.ReconnectMs;
+    public StreamRun? Run { get; private set; }
+    public bool Alive => DateTime.UtcNow < until &&
+        (Run?.WithinLease ?? Environment.TickCount64 < initialDeadline);
+
+    public void Stop() => Run?.Stop();
+
     public StreamRun Replace(Settings s, int g)
     {
         Run?.Stop();
-        Interlocked.Exchange(ref idle, Environment.TickCount64 + 30000);
-        return Run = new(s, g, () => { Interlocked.Exchange(ref idle, Environment.TickCount64 + 30000); });
+        return Run = new(s, g);
     }
 }
