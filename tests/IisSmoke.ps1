@@ -8,8 +8,8 @@ $bundle="$env:TEMP\hosting.exe"
 Write-Output 'Download Hosting Bundle'
 curl.exe --fail --location --silent --show-error --max-time 120 'https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.15/dotnet-hosting-10.0.15-win.exe' -o $bundle
 if ($LASTEXITCODE) { throw 'Bundle download failed' }
-$signature=Get-AuthenticodeSignature $bundle
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') { throw 'Hosting Bundle signature' }
+# SHA-512 from Microsoft .NET 10 releases.json for 10.0.15
+if ((Get-FileHash $bundle -Algorithm SHA512).Hash -ne "48dd82516cae1296fe8e6e6c0fbeb4a00033951966373bc1e8309ecd1e02f9f344db701dadb2344568d7ae86ef968439a4708fef5df3cf742d207cf585b5bf5e") { throw "Hosting Bundle checksum mismatch" }
 Write-Output 'Install Hosting Bundle'
 $install=Start-Process $bundle -ArgumentList '/quiet /norestart' -PassThru
 if (!$install.WaitForExit(180000)) { throw 'Bundle installation timed out' }
