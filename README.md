@@ -1,5 +1,7 @@
 # Remote Game
 
+> **.NET 10 デスクトップ版（試験版）**　[起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
 > **IIS 検証版**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。Windows 配布版 v0.1.0-alpha.2 には IIS 対応が含まれていません。

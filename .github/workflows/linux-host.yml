@@ -5,6 +5,8 @@ on:
     tags: ['v*-linux.*']
   pull_request:
     paths:
+      - 'src/Desktop/**'
+      - 'tests/desktop_*'
       - 'src/Host/**'
       - 'src/Web/**'
       - 'tests/linux_host.py'
@@ -35,7 +37,7 @@ jobs:
           node-version-file: .node-version
       - run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb xauth x11-utils pulseaudio libxtst6 libopus0 libevdev2 python3-gi python3-dbus python3-gst-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
+          sudo apt-get install -y ffmpeg libsdl2-2.0-0 xvfb xauth x11-utils pulseaudio libxtst6 libopus0 libevdev2 python3-gi python3-dbus python3-gst-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
           python3 -m venv /tmp/remote-game-venv
           /tmp/remote-game-venv/bin/pip install websockets==16.0
       - run: dotnet restore --locked-mode && dotnet build --no-restore && dotnet test --no-build
@@ -64,6 +66,12 @@ jobs:
           export RG_TEST_HOST="$RUNNER_TEMP/host/Host.dll"
           export CHROMIUM=$(command -v google-chrome)
           RG_TEST_DISPOSABLE_DISPLAY=1 RemoteGamePulseMonitor=rg_test.monitor xvfb-run -a --server-num=90 -s '-screen 0 1280x720x24 -nolisten tcp' /tmp/remote-game-venv/bin/python tests/linux_host.py
+      - name: Desktop and Web input-to-display smoke
+        run: |
+          dotnet build src/Desktop -c Release --no-restore
+          export RG_TEST_HOST="$RUNNER_TEMP/host/Host.dll"
+          export CHROMIUM=$(command -v google-chrome)
+          SAMPLES=3 python3 tests/desktop_latency.py
       - name: Verify and checksum the archive
         working-directory: artifacts
         run: |
