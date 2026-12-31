@@ -37,3 +37,7 @@
 .NET 10 の独立サイト、Entra ID の本人制限、プライベート IP 宛て HTTPS 転送、証明書固定、マネージド ID による単一 VM の状態照会・起動・割り当て解除を追加。[導入手順](AppService.md)。ローカルで模擬認証・模擬 Azure API、Chromium 管理画面、実プロキシと Host の HTTPS/WSS を試験。実 Azure の認証、ネットワーク、VM 操作、Windows 証明書作成と実ゲームは未検証。
 
 仮想回線で直接 WSS と App Service 用 ZIP を比較。[計測条件](Benchmark.md) と [結果](results/appservice-wss.txt) を記録。
+
+### ブラウザーの低遅延化
+
+WSS 即時描画、対応ブラウザーへの RTC 映像バッファー短縮要求、タッチボタンの押下・解放時送信を追加。「安定性優先」で映像の従来動作を選択可能。短押しと解除を自動試験し、[合成映像で描画待ちを比較](Benchmark.md)。実機の入力から表示までと回線劣化時の体感は未測定。

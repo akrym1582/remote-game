@@ -161,12 +161,12 @@ for (const codec of ["AV1", "H264", "H265"])
           });
         });
         await page.evaluate(
-          ({ mode, codec }) =>
+          ({ mode, codec, stable }) =>
             localStorage.setItem(
               "rg.1.settings",
-              JSON.stringify({ mode, codec, audio: true, retry: false }),
+              JSON.stringify({ mode, codec, stable, audio: true, retry: false }),
             ),
-          { mode, codec },
+          { mode, codec, stable: !!process.env.RG_STABLE },
         );
         await page.reload();
         await page.getByLabel("パスワード").fill("fixture");
@@ -179,8 +179,9 @@ for (const codec of ["AV1", "H264", "H265"])
         await page.keyboard.press("Escape");
         await expect.poll(() => released).toBe(true);
         if (!rtc) await expect(page.locator("pre")).toContainText(/"audioFrames": [1-9]/);
-        console.log(mode, codec, await page.locator("pre").innerText());
+        console.log(mode, codec, await page.locator("pre").textContent());
         if (mode === "WSS") {
+          await expect(page.locator("pre")).toContainText(/"drawSamples": [1-9]/);
           await page.getByTitle("統計").click();
           await page.locator("nav button").nth(4).click();
           await page

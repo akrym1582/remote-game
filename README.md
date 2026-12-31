@@ -2,11 +2,11 @@
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
-> **IIS 検証ブランチ**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。公開済みの v0.1.0-alpha.1 には IIS 対応が含まれていません。
+> **IIS 検証ブランチ**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。Windows 配布版 v0.1.0-alpha.2 には IIS 対応が含まれていません。
 
 Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側の Windows PC を「ホスト」と呼びます。
 
-**[Windows 版をダウンロード（v0.1.0-alpha.1・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.1/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
+**[Windows 版をダウンロード（v0.1.0-alpha.2・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.2/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 
 > 現在は未署名のテスト版です。Windows GPU 実機での動作確認はまだ終わっていません。まず検証用 PC で試し、インターネットには一般公開しないでください。
 
@@ -14,7 +14,7 @@ Windows PC の画面を、別の PC やスマホのブラウザから見て操�
 
 Windows 11 x64 と、H.264 のハードウェアエンコードに対応した NVIDIA または AMD の GPU が必要です。GPU ドライバーをインストールし、Windows にサインインしておきます。
 
-1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.1) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面も入っているので、この ZIP だけで十分です。
+1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.2) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面も入っているので、この ZIP だけで十分です。
 2. エクスプローラーで ZIP を右クリックし、**すべて展開** を選びます。展開先は `C:\RemoteGame` とします。`Host.exe`、`rtc.exe`、`RemoteMedia.dll`、`wwwroot` を一緒に置いてください。
 3. [Microsoft の .NET 10 ダウンロードページ](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) で **SDK 10 の Windows x64 インストーラー**を選び、インストールします。初回テスト用の HTTPS 証明書を作るために SDK を使います。アプリのビルドは不要です。
 4. [FFmpeg の Windows 向け配布先](https://ffmpeg.org/download.html#build-windows) から **8.0 系・Windows x64・shared 版**を入手します。展開したフォルダー内の `bin` を丸ごと `C:\ffmpeg\bin` に置きます。`ffmpeg.exe` のほかに `avcodec-62.dll`、`avfilter-11.dll`、`avutil-60.dll` があることを確認します。
@@ -73,3 +73,9 @@ $env:ASPNETCORE_URLS = $env:Origin
 ## 開発者向け
 
 [ソースからビルド](docs/EnvironmentSetup.md) ・ [設計](docs/Architecture.md) ・ [通信仕様](docs/Protocol.md) ・ [ドライバー](docs/DriverDevelopment.md) ・ [検証表](docs/TestMatrix.md) ・ [性能測定](docs/Benchmark.md) ・ [ライセンス](THIRD_PARTY_NOTICES.md)
+
+## 遅延を抑えるには
+
+v0.1.0-alpha.2 では設定の「安定性優先」をオフにすると、WSS は復号後すぐに描画処理へ渡し、WebRTC は対応ブラウザーで映像の受信バッファーを短くするよう要求します。初期設定はオフです。映像のカクつきが増えたらオンに戻してください。タッチパッドのボタンはどちらでも押したときと離したときに送信します。
+
+旧版から更新する場合は、直接接続では Host.exe を終了して新しい ZIP を別フォルダーに展開し、そちらから起動してください。App Service 経由では新しい remote-game-appservice.zip を再デプロイします。更新後はブラウザーを再読み込みしてください。[測定方法と結果](docs/Benchmark.md)
