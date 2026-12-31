@@ -1,5 +1,5 @@
 #requires -Version 7.3
-param([switch]$Capture)
+param([switch]$Capture,[uri]$LiveOrigin,[ValidateSet('RTC','WSS')]$Mode='WSS',[ValidateSet('H264','H265','AV1')]$Codec='H264')
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot/.."
 New-Item -ItemType Directory -Force artifacts | Out-Null
@@ -17,3 +17,12 @@ try {
 $PSNativeCommandUseErrorActionPreference=$false
 if ($Capture) { & "$PSScriptRoot/Run-Benchmark.ps1" } else { Write-Warning 'GPU capture SKIP. Run with -Capture in a clean session.' }
 Write-Warning 'Manual validation required: real browser session, audio, HID, RDP, loss, long run. See docs/TestMatrix.md.'
+if ($LiveOrigin) {
+ if ($LiveOrigin.Scheme -ne 'https' -or $LiveOrigin.UserInfo -or $LiveOrigin.PathAndQuery -ne '/' -or $LiveOrigin.Fragment) { throw 'HTTPS origin required' }
+ $origin=$LiveOrigin.GetLeftPart('Authority')
+ $credential=Read-Host "Password for $origin" -AsSecureString
+ try {
+  $PSNativeCommandUseErrorActionPreference=$true
+  (ConvertFrom-SecureString -SecureString $credential -AsPlainText) | node src/Web/live.mjs $origin $Mode $Codec | Tee-Object -FilePath "artifacts/live-$Mode-$Codec.json"
+ } finally { $credential.Dispose() }
+}

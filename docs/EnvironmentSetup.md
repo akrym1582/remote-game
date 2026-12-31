@@ -37,3 +37,13 @@ FFMPEG_INCLUDE=/path/to/ffmpeg-8.0 tools/cross-media.sh
 mkdir -p artifacts/host/wwwroot
 cp -R src/Web/dist/. artifacts/host/wwwroot/
 ```
+
+## 実ホストのブラウザ試験
+
+ホストを別プロセスで起動してから、信頼済み証明書と接続先を確認した検証端末で次を実行します。テストは当該ホストの画面・音声を受信します。無害な試験画面で実施してください。
+
+```powershell
+./tools/Test-All.ps1 -LiveOrigin https://game.example.com:7443 -Mode WSS -Codec H264
+```
+
+マスク付きプロンプトで入力したパスワードは標準入力で一時的に渡します。RTC/WSS と AV1/H265/H264 を各々指定し、artifacts/live-*.json の描画 FPS、実受信バイトに基づく Mbps、プロファイルを確認します。WSS は音声復号出力も必要です。RTC の実音声再生と HID 操作は手動で確認します。この実機用スクリプトは Cloud では構文確認のみです。
