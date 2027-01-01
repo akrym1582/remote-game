@@ -53,6 +53,8 @@ def measure(client, run):
     desktop = os.getenv("RG_TEST_DESKTOP", "src/Desktop/bin/Release/net10.0/RemoteGame.Desktop.dll")
     command = (["node", "tests/desktop_browser.cjs"] if client == "web" else
                ["dotnet", desktop, origin, "--mute"])
+    if client == "desktop" and os.getenv("PAD") == "1":
+        command.append("--pad")
     if client == "desktop" and os.getenv("RTC") == "1":
         command.append("--rtc")
     if client == "desktop" and os.getenv("GPU") == "1":

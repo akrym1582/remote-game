@@ -51,11 +51,14 @@ public sealed class Broker : IDisposable
     readonly HashSet<byte> held = [];
     readonly object gate = new();
     uint last;
-    long seen;
+    long seen, padSeen;
+    bool padActive;
+    internal bool PadActive { get { lock (gate) return padActive; } }
     bool closed, armed;
     int rate;
     long window;
     public bool Ready => pad.Ready;
+    internal string Backend => !Ready ? "none" : pad is XboxPad ? "Xbox 360" : "HID";
     public static byte[] Neutral => [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8];
     public void Handle(ReadOnlySpan<byte> p, bool padOnly = false)
     {
@@ -84,6 +87,8 @@ public sealed class Broker : IDisposable
                     if (!armed || unchecked((int)(seq - last)) <= 0)
                         return;
                     last = seq;
+                    padSeen = now;
+                    padActive = true;
                     pad.Write(p[12..].ToArray());
                     break;
                 case 4 when p.Length == 4 && p[2] is >= 8 and <= 222 && p[3] <= 1:
@@ -152,15 +157,23 @@ public sealed class Broker : IDisposable
                 keyFlags = (down ? 0u : 2u) | (b is >= 33 and <= 46 ? 1u : 0u)
             });
     }
-    public void Tick()
+    public void Tick() => Tick(Environment.TickCount64);
+    internal void Tick(long now)
     {
         lock (gate)
-            if (armed && Environment.TickCount64 - seen >= timeout)
-                Release();
+        {
+            if (armed && now - seen >= timeout) Release();
+            else if (padActive && now - padSeen >= timeout)
+            {
+                padActive = false;
+                pad.Write(Neutral);
+            }
+        }
     }
     void Release()
     {
         armed = false;
+        padActive = false;
         foreach (var b in held)
             Button(b, false);
         held.Clear();

@@ -8,8 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/XboxReport.cs" Link="XboxReport.cs" />
     <InternalsVisibleTo Include="Host.Tests" />
     <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
     <PackageReference Include="Concentus" Version="2.2.2" />
   </ItemGroup>
 </Project>

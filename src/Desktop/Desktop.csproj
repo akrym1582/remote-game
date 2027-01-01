@@ -7,9 +7,10 @@
     <AssemblyName>RemoteGame.Desktop</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/XboxReport.cs" Link="XboxReport.cs" />
     <PackageReference Include="Concentus" Version="2.2.2" GeneratePathProperty="true" />
     <None Include="$(PkgConcentus)/LICENSE" Link="LICENSE-Concentus.txt" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="../../LICENSE;../../THIRD_PARTY_NOTICES.md;../../docs/Desktop.md" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="../../docs/results/desktop-*.csv" Link="results/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../LICENSE;../../THIRD_PARTY_NOTICES.md;../../docs/Desktop.md;../../docs/Controllers.md;../../docs/LinuxHost.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../docs/results/desktop-*.csv;../../docs/results/worker.csv;../../docs/results/pad-latency.csv" Link="results/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

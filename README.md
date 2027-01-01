@@ -72,6 +72,8 @@ $env:ASPNETCORE_URLS = $env:Origin
 
 ゲームパッドには別途署名済みドライバーが必要です。今回の配布版には含まれません。
 
+開発版の Windows ホストは導入済みの ViGEmBus を自動で使用し、利用できないときは従来の HID に戻ります。[開発版のゲームパッドと描画手順](docs/Controllers.md) に XInput、SDL2、仮想 Xbox、Worker と遅延の測定結果をまとめています。
+
 [困ったとき](docs/Troubleshooting.md) ・ [Azure の設定](docs/AzureSetup.md) ・ [安全に使うために](docs/Security.md) ・ [動作確認状況](docs/Progress.md)
 
 ## 開発者向け

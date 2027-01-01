@@ -1,5 +1,8 @@
 export function webgl(canvas: HTMLCanvasElement | OffscreenCanvas) {
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+  const gl = canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: false,
+  }) as WebGL2RenderingContext | null;
   if (!gl) throw Error("WebGL2 unavailable");
   const prog = gl.createProgram()!;
   function shader(type: number, source: string) {

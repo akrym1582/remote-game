@@ -190,7 +190,7 @@ function Config({
             ? "目標値で約 " + (s.target * 0.45).toFixed(2) + " GB / 時（映像のみ）"
             : "2 ≤ 最小 ≤ 目標 ≤ 最大 ≤ 30"}
         </p>
-        {field("renderer", "WSS 描画", ["自動", "WebGL2", "Canvas2D"])}
+        {field("renderer", "WSS 描画", ["自動", "WebGL2", "Canvas2D", "Worker"])}
         {field("fit", "画面表示", ["contain", "cover"])}
         {field("stable", "安定性優先")}
         {field("retry", "再接続")}

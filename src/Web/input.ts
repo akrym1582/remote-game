@@ -14,7 +14,16 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
   let lastPad: Uint8Array | undefined;
   let padSentAt = -Infinity;
   const mapping = s.mapping.split(",").map(Number);
+  let padTimer: ReturnType<typeof setInterval> | undefined;
+  let motors: GamepadHapticActuator | undefined;
+  function stopFeedback() {
+    void motors?.reset?.().catch(() => {});
+    motors = undefined;
+  }
   function release() {
+    clearInterval(padTimer);
+    padTimer = undefined;
+    stopFeedback();
     if (enabled) send(Uint8Array.of(1, 0));
     enabled = false;
     clearTimeout(motionTimer);
@@ -29,6 +38,10 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
   function arm() {
     if (!enabled) {
       enabled = true;
+      if (s.pad && !s.stable)
+        padTimer = setInterval(() => {
+          if (enabled) sendPad(performance.now());
+        }, 5);
       send(Uint8Array.of(1, 1));
     }
     if (s.relative && !document.pointerLockElement) el.requestPointerLock()?.catch(() => {});
@@ -137,11 +150,12 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     if (!enabled || now - last < 8) return;
     last = now;
     if (s.stable && pos) flushMotion();
-    sendPad(now);
+    if (padTimer === undefined) sendPad(now);
   }
   function sendPad(now: number) {
     const pad = s.pad ? navigator.getGamepads?.().find(Boolean) : null;
     connected = !!pad;
+    if (!pad && motors) stopFeedback();
     const value = (i: number) =>
       Math.max(buttons.get(i) ?? 0, pad?.buttons[mapping[i]]?.value ?? 0);
     const p = new Uint8Array(28),
@@ -181,6 +195,18 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
   return {
     arm,
     release,
+    rumble(value: number) {
+      if (!enabled || !s.pad || !Number.isInteger(value) || value < 0 || value > 65535) return;
+      if (!value) return stopFeedback();
+      motors = navigator.getGamepads?.().find(Boolean)?.vibrationActuator;
+      void motors
+        ?.playEffect?.("dual-rumble", {
+          duration: 300,
+          strongMagnitude: (value & 255) / 255,
+          weakMagnitude: (value >> 8) / 255,
+        })
+        .catch(() => {});
+    },
     button(index: number, down: boolean) {
       if (!enabled || buttons.has(index) === down) return;
       if (down) buttons.set(index, 1);
