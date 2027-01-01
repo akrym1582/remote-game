@@ -5,7 +5,7 @@
 ## 起動する
 
 1. ホストを起動し、操作側のブラウザで HTTPS の接続先が証明書の警告なしで開くことを確認します。ブラウザで接続済みなら切断します。操作できるのは同時に 1 人です。
-2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.3) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
+2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.4) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
 3. 操作側に [.NET 10 Runtime x64](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) と次のライブラリを入れます。
    - Ubuntu 24.04 / Debian 13 は端末で `sudo apt install libsdl2-2.0-0 ffmpeg` を実行します。
    - Windows は [SDL2 の win32-x64 ZIP](https://github.com/libsdl-org/SDL/releases?q=SDL2) の `SDL2.dll` と [FFmpeg x64 shared 版](https://ffmpeg.org/download.html#build-windows) の bin 内の DLL 一式を展開先の `RemoteGame.Desktop.dll` と同じ場所に置きます。FFmpeg は 6〜8 系が対象です。
@@ -21,9 +21,9 @@ dotnet RemoteGame.Desktop.dll https://game.example.com:7443
 
 HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。Entra ID ログイン、相対マウス、自動再接続は未対応です。切れた場合は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
 
-開発版の新しいオプションは [低遅延の設定と統計](Realtime.md) と [ゲームパッドの使い方](Controllers.md) を参照してください。配布中の desktop.3 で使える GPU 経路は NVIDIA NVDEC です。開発版の `--gpu` では Windows の D3D11VA と Linux X11 の VAAPI による直接表示を先に試します。
+desktop.4の新しいオプションは [低遅延の設定と統計](Realtime.md) と [ゲームパッドの使い方](Controllers.md) を参照してください。旧版の desktop.3 で使える GPU 経路は NVIDIA NVDEC です。desktop.4の `--gpu` では Windows の D3D11VA と Linux X11 の VAAPI による直接表示を先に試します。
 
-|開発版の指定|用途|
+|desktop.4の指定|用途|
 |---|---|
 |`--60fps` / `--90fps` / `--120fps`|FPS を 1 つ選択。値が高いほど GPU・CPU と回線に余裕が必要|
 |`--auto`|帯域を自動調整し、混雑が続いたら解像度を下げる|
@@ -33,7 +33,7 @@ HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本�
 |`--pad` / `--xinput`|SDL2 か Windows 用 XInput を 1 つ選択。XInput は描画処理とは別に読み取る|
 
 
-## 配布版 desktop.3 で WebRTC と NVIDIA GPU を試す
+## 旧版 desktop.3 で WebRTC と NVIDIA GPU を試す
 
 初版 v0.1.0-desktop.1 は WSS と CPU 専用です。新しい ZIP（receiver と receiver.exe を同梱）で試してください。Linux で実行権限が外れているときは展開先で `chmod +x receiver` を実行します。
 
@@ -69,7 +69,7 @@ XTest で端末にキーを送り、ホスト側で押下を受けて背景の�
 
 ## 開発者向けの再測定
 
-Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.3) から取得できます。ポート 17443 を空けてください。
+Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.4) から取得できます。ポート 17443 を空けてください。
 
 ```sh
 mkdir -p artifacts/bench-host

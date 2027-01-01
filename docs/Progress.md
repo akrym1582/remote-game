@@ -119,3 +119,7 @@ Web・Linux ホストは v0.1.0-linux.3、デスクトップ版は v0.1.0-deskto
 ## 低遅延 WSS の既定を Worker Canvas2D に変更
 
 「自動」で映像の受信・復号・描画を Worker に移した。手動設定、安定性優先、WebRTC は維持。仮想環境の Chromium で Worker 受信と Worker Canvas2D 描画を確認。Web のチェック成功、Playwright は 6 件成功、HEVC 非対応で 2 件スキップ。実 GPU は未検証。
+
+## linux.4 / desktop.4
+
+配布リンクと低遅延設定の対応バージョンを更新。Windows ホストは alpha.2 のまま。

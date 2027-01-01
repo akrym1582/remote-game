@@ -1,8 +1,8 @@
 # Remote Game
 
-> **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.3/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+> **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.4/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
 
-> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.3) ｜ [導入手順](docs/LinuxHost.md)
+> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.4) ｜ [導入手順](docs/LinuxHost.md)
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
@@ -14,7 +14,7 @@ Windows PC の画面を、別の PC やスマホのブラウザから見て操�
 
 > 現在は未署名のテスト版です。Windows GPU 実機での動作確認はまだ終わっていません。まず検証用 PC で試し、インターネットには一般公開しないでください。
 
-**開発版の低遅延設定**　[方式別の遅延早見表](docs/Latency.md) ・ [おすすめの設定と描画方式の選び方](docs/Realtime.md) ・ [測定手順](docs/Benchmark.md)。90 / 120 fps、WebGPU、混雑時の解像度調整、デスクトップの GPU 直接表示は上の配布版には含まれません。
+**試験版の低遅延設定**　[方式別の遅延早見表](docs/Latency.md) ・ [おすすめの設定と描画方式の選び方](docs/Realtime.md) ・ [測定手順](docs/Benchmark.md)。新しい設定は Linux ホスト linux.4 と同梱の Web または desktop.4 を組み合わせてお試しください。
 
 ## 1. ホストにアプリを用意する
 
@@ -84,7 +84,7 @@ $env:ASPNETCORE_URLS = $env:Origin
 
 ## 遅延を抑えるには
 
-**初期設定は低遅延モード（「安定性優先」オフ）です。** 開発版の低遅延 WSS では「WSS 描画」の「自動」で Worker Canvas2D を使います。専用 Worker で映像の受信・復号・描画を行い、起動できない場合は通常の Canvas2D に切り替えます。配布中の linux.3 の既定は Canvas2D です。WebRTC で接続した場合、WSS の描画設定は影響しません。
+**初期設定は低遅延モード（「安定性優先」オフ）です。** linux.4 の低遅延 WSS では「WSS 描画」の「自動」で Worker Canvas2D を使います。専用 Worker で映像の受信・復号・描画を行い、起動できない場合は通常の Canvas2D に切り替えます。WebRTC で接続した場合、WSS の描画設定は影響しません。
 
 設定を手動で保存している場合はその選択を優先します。既定に戻すには、歯車から「WSS 描画」→「自動」→「設定を適用」を選びます。画面がカクつくときは「Canvas2D」や「WebGL2」も試せます。[描画方式の選び方](docs/Realtime.md)
 
