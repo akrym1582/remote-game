@@ -2,7 +2,7 @@
 
 > **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.5/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
 
-> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.5) ｜ [導入手順](docs/LinuxHost.md)
+> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.6) ｜ [導入手順](docs/LinuxHost.md)
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
@@ -10,17 +10,17 @@
 
 Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側を「ホスト」と呼びます。Windows 配信ホストに加え、このブランチでは Linux の X11 / Wayland 配信ホストを試せます。対応範囲と準備は [Linux 配信ホスト](docs/LinuxHost.md) を参照してください。接続の全体像は [アーキテクチャ図](docs/Architecture.md) にまとめています。
 
-**[Windows 版をダウンロード（v0.1.0-alpha.5・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.5/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
+**[Windows 版をダウンロード（v0.1.0-alpha.6・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.6/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 
 > 現在は未署名のテスト版です。Windows GPU 実機での動作確認はまだ終わっていません。まず検証用 PC で試し、インターネットには一般公開しないでください。
 
-**試験版の低遅延設定**　[方式別の遅延早見表](docs/Latency.md) ・ [おすすめの設定と描画方式の選び方](docs/Realtime.md) ・ [測定手順](docs/Benchmark.md)。新しい設定は Linux ホスト linux.5 と同梱の Web または desktop.5 を組み合わせてお試しください。
+**試験版の低遅延設定**　[方式別の遅延早見表](docs/Latency.md) ・ [おすすめの設定と描画方式の選び方](docs/Realtime.md) ・ [測定手順](docs/Benchmark.md)。新しい設定は Linux ホスト linux.6 と同梱の Web または desktop.5 を組み合わせてお試しください。
 
 ## 1. ホストにアプリを用意する
 
 Windows 11 x64 と、H.264 のハードウェアエンコードに対応した NVIDIA または AMD の GPU が必要です。GPU ドライバーをインストールし、Windows にサインインしておきます。
 
-1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.5) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面は同梱されています。
+1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.6) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面は同梱されています。
 2. エクスプローラーで ZIP を右クリックし、**すべて展開** を選びます。展開先は `C:\RemoteGame` とします。`Host.exe`、`rtc.exe`、`RemoteMedia.dll`、`wwwroot` を一緒に置いてください。
 3. [Microsoft の .NET 10 ダウンロードページ](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) で **SDK 10 の Windows x64 インストーラー**を選び、インストールします。初回テスト用の HTTPS 証明書を作るために SDK を使います。アプリのビルドは不要です。
 4. [FFmpeg の Windows 向け配布先](https://ffmpeg.org/download.html#build-windows) から **8.0 系・Windows x64・shared 版**を入手します。展開したフォルダー内の `bin` を丸ごと `C:\ffmpeg\bin` に置きます。`ffmpeg.exe` のほかに `avcodec-62.dll`、`avfilter-11.dll`、`avutil-60.dll` があることを確認します。
@@ -74,7 +74,7 @@ $env:ASPNETCORE_URLS = $env:Origin
 
 ゲームパッドには別途署名済みドライバーが必要です。今回の配布版には含まれません。
 
-alpha.5 の Windows ホストは導入済みの ViGEmBus を自動で使用し、利用できないときは従来の HID に戻ります。[alpha.5 のゲームパッドと描画手順](docs/Controllers.md) に XInput、SDL2、仮想 Xbox、Worker と遅延の測定結果をまとめています。
+alpha.6 の Windows ホストは導入済みの ViGEmBus を自動で使用し、利用できないときは従来の HID に戻ります。[alpha.6 のゲームパッドと描画手順](docs/Controllers.md) に XInput、SDL2、仮想 Xbox、Worker と遅延の測定結果をまとめています。
 
 [困ったとき](docs/Troubleshooting.md) ・ [Azure の設定](docs/AzureSetup.md) ・ [安全に使うために](docs/Security.md) ・ [動作確認状況](docs/Progress.md)
 
@@ -84,7 +84,7 @@ alpha.5 の Windows ホストは導入済みの ViGEmBus を自動で使用し�
 
 ## 遅延を抑えるには
 
-**初期設定は低遅延モード（「安定性優先」オフ）です。** linux.5 の低遅延 WSS では「WSS 描画」の「自動」で Worker Canvas2D を使います。専用 Worker で映像の受信・復号・描画を行い、起動できない場合は通常の Canvas2D に切り替えます。WebRTC で接続した場合、WSS の描画設定は影響しません。
+**初期設定は低遅延モード（「安定性優先」オフ）です。** linux.6 の低遅延 WSS では「WSS 描画」の「自動」で Worker Canvas2D を使います。専用 Worker で映像の受信・復号・描画を行い、起動できない場合は通常の Canvas2D に切り替えます。WebRTC で接続した場合、WSS の描画設定は影響しません。
 
 設定を手動で保存している場合はその選択を優先します。既定に戻すには、歯車から「WSS 描画」→「自動」→「設定を適用」を選びます。画面がカクつくときは「Canvas2D」や「WebGL2」も試せます。[描画方式の選び方](docs/Realtime.md)
 

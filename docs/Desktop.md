@@ -69,7 +69,7 @@ XTest で端末にキーを送り、ホスト側で押下を受けて背景の�
 
 ## 開発者向けの再測定
 
-Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.5) から取得できます。ポート 17443 を空けてください。
+Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.6) から取得できます。ポート 17443 を空けてください。
 
 ```sh
 mkdir -p artifacts/bench-host

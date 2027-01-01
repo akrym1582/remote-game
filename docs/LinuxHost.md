@@ -1,7 +1,7 @@
 # Linux 配信ホスト（X11 / Wayland 検証版）
 
 
-[配布ページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.5) の Assets から、新規導入はブラウザー版を含む `remote-game-linux-host.tar.gz` を選びます。既存 Linux ホストの画面だけ更新する場合は `remote-game-web.zip` を展開し、ホストを停止して元の wwwroot を別の場所に退避し、展開した wwwroot に差し替えます。再起動後にブラウザーを再読み込みしてください。
+[配布ページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.6) の Assets から、新規導入はブラウザー版を含む `remote-game-linux-host.tar.gz` を選びます。既存 Linux ホストの画面だけ更新する場合は `remote-game-web.zip` を展開し、ホストを停止して元の wwwroot を別の場所に退避し、展開した wwwroot に差し替えます。再起動後にブラウザーを再読み込みしてください。
 
 X11 または Wayland の画面、システム音声、キーボード・マウス操作をブラウザーで使えます。映像は CPU で H.264 にエンコードし、音声は Opus に変換します。接続は HTTPS と WSS を使い、WebRTC でも映像・音声とパッド入力を送れます。
 
@@ -44,11 +44,11 @@ pactl list short sources
 - **WebRTC** は同梱の rtc を使います。UDP 50000〜50049 について、接続元を限定した通信経路を用意します。TURN を使う場合は環境変数 Ice に JSON 配列を設定し、各要素の urls は文字列の配列で渡します。キーボードとマウスは制御 WSS、パッドは DataChannel が開くとそちらを使います。
 - **仮想ゲームパッド** は libevdev2 と、専用ユーザーが書き込める /dev/uinput が必要です。許可された環境で `./Run-LinuxHost.sh --gamepad --urls=https://localhost:7443` と起動します。音声を使う場合は --gamepad の後に --audio と出力モニター名を追加します。ブラウザーのパッド設定またはタッチ操作を有効にしてください。セッション終了時にデバイスを破棄します。uinput の書き込み権限は他の入力デバイスの作成も許すため、専用ユーザーに限定してください。
 
-## linux.5で低遅延の設定を試す
+## linux.6で低遅延の設定を試す
 
 [方式別の遅延早見表](Latency.md) では、Linux ホストからブラウザとデスクトップ版に配信した結果を比較できます。
 
-linux.5のホストと同梱の Web を使います。Web だけを差し替える場合、新しい解像度・FPS・音声長は旧ホストでは使えません。[設定と統計の読み方](Realtime.md) を参照してください。
+linux.6のホストと同梱の Web を使います。Web だけを差し替える場合、新しい解像度・FPS・音声長は旧ホストでは使えません。[設定と統計の読み方](Realtime.md) を参照してください。
 
 - X11 は既定の `--encoder auto` で、同梱の `x11-capture` を試します。XDamage で変更を検知し、XShm で画像を取得します。出力と同じサイズの 32 ビット画面では、対応 CPU で SSSE3 を使って BT.709 に変換します。サイズ変更時などは libswscale を使い、libx264 で圧縮します。静止中はおおむね 100 ms ごとに更新し、変更検知時は次の取得可能な時点で送ります。
 - 起動時に XDamage・XFixes・MIT-SHM や対応する FFmpeg の共有ライブラリが使えない場合は、従来の FFmpeg コマンドに戻ります。`--encoder x264` でこの経路を選択できます。統計の gpu に実際の経路が表示されます。

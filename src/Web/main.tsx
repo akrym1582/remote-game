@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { defaults, presets, valid, candidates, endpoint, type Settings } from "./model";
 import { sticks } from "./input";
-import { Stream, post, Denied, WorkerLost, type Stats } from "./stream";
+import { Stream, post, Denied, IceUnavailable, WorkerLost, type Stats } from "./stream";
 import "./style.css";
 
 function load<T>(name: string, initial: T): T {
@@ -181,6 +181,11 @@ function Config({
         {field("fps", "FPS", [30, 60, 90, 120])}
         {field("codec", "コーデック", ["自動", "AV1", "H265", "H264"])}
         {field("mode", "通信方式", ["自動", "RTC", "WSS"])}
+        {s.mode === "自動" && (
+          <p className="hint">
+            WebRTC の直接接続・TURN 中継を確認し、接続できない場合は WSS に切り替えます。
+          </p>
+        )}
         {field("auto", "帯域の自動調整")}
         {s.auto && field("adaptiveResolution", "混雑時に解像度を下げる")}
         {field("min", "最小 Mbps", undefined, 2, 30)}
@@ -374,6 +379,7 @@ function App() {
         })
       : candidates(s);
     const initial = [...choices];
+    const autoTransport = s.mode === "自動";
     if (s.retry) choices.push(...choices.slice(-1));
     while (choices.length) {
       const option = choices.shift()!;
@@ -391,7 +397,7 @@ function App() {
           save("settings", s);
         });
         session.current = stream;
-        stream.start(ice.current, context.current, wayland.current).catch(resolve);
+        stream.start(ice.current, context.current, wayland.current, autoTransport).catch(resolve);
       });
       if (epoch.current !== id) return;
       session.current?.close();
@@ -406,10 +412,21 @@ function App() {
         return;
       }
 
+      if (autoTransport && err instanceof IceUnavailable) {
+        // Changing codecs cannot fix an unavailable ICE route.
+        const fallback = initial.filter((profile) => profile.mode === "WSS");
+        const sameCodec = fallback.find((profile) => profile.codec === option.codec);
+        choices.splice(
+          0,
+          choices.length,
+          ...(sameCodec ? [sameCodec, ...fallback.filter((x) => x !== sameCodec)] : fallback),
+        );
+        if (choices.length && !played) continue;
+      }
       if (played) {
         if (wasPlaying && session.current?.stablePlayback) failures = 0;
         if (failures >= delays.length) break;
-        if (wasPlaying) {
+        if (wasPlaying && !(autoTransport && err instanceof IceUnavailable && choices.length)) {
           // Retry the actual working profile first, then try the other transport.
           const alternatives = initial.filter(
             (x) => x.mode !== option.mode && x.codec === option.codec,
@@ -559,7 +576,13 @@ function App() {
                 JSON 保存
               </a>
               {stats.mode === "WSS" && (!linuxHost.current || linuxRtc.current) && (
-                <button onClick={() => connect({ ...settings, mode: "RTC" }, settings)}>
+                <button
+                  onClick={() =>
+                    settings.mode === "自動"
+                      ? connect(settings)
+                      : connect({ ...settings, mode: "RTC" }, settings)
+                  }
+                >
                   WebRTC 再試行
                 </button>
               )}

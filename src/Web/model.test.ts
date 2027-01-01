@@ -1,5 +1,14 @@
 import { test, expect } from "vite-plus/test";
-import { endpoint, valid, candidates, packet, codecName, defaults, wssRenderer } from "./model";
+import {
+  endpoint,
+  valid,
+  candidates,
+  packet,
+  codecName,
+  defaults,
+  selectedIceRoute,
+  wssRenderer,
+} from "./model";
 test("WSS auto uses Worker Canvas2D for low latency and respects explicit choices", () => {
   expect(defaults.renderer).toBe("自動");
   expect(wssRenderer(defaults.renderer, defaults.stable)).toBe("Worker");
@@ -52,4 +61,41 @@ test("high refresh rates, reduced size and fixed upper bounds", () => {
   for (const height of [540, 720, 1080])
     for (const fps of [30, 60, 90, 120]) expect(valid({ ...defaults, height, fps })).toBe(true);
   expect(valid({ ...defaults, fps: 121 })).toBe(false);
+});
+
+test("ICE route reflects the selected video pair even when other pairs remain nominated", () => {
+  const report = new Map<string, unknown>([
+    ["relay", { candidateType: "relay" }],
+    ["host", { candidateType: "host" }],
+    [
+      "direct",
+      {
+        id: "direct",
+        type: "candidate-pair",
+        state: "succeeded",
+        nominated: true,
+        localCandidateId: "host",
+        remoteCandidateId: "host",
+      },
+    ],
+    [
+      "turn",
+      {
+        id: "turn",
+        type: "candidate-pair",
+        state: "succeeded",
+        nominated: true,
+        localCandidateId: "relay",
+        remoteCandidateId: "host",
+      },
+    ],
+    ["video", { type: "inbound-rtp", kind: "video", transportId: "videoTransport" }],
+  ]);
+  const route = () => selectedIceRoute(report as unknown as RTCStatsReport);
+  expect(route()).toBeUndefined();
+  report.set("videoTransport", { type: "transport", selectedCandidatePairId: "turn" });
+  report.set("audioTransport", { type: "transport", selectedCandidatePairId: "direct" });
+  expect(route()).toBe("TURN");
+  report.set("videoTransport", { type: "transport", selectedCandidatePairId: "direct" });
+  expect(route()).toBe("Direct");
 });
