@@ -13,8 +13,8 @@ dotnet publish src/Host -c Release --no-self-contained -p:UseAppHost=false -p:Re
 cp src/Host/wayland.py "$stage/"
 mkdir -p "$stage/wwwroot"
 cp -R src/Web/dist/. "$stage/wwwroot/"
-cp LICENSE THIRD_PARTY_NOTICES.md docs/{LinuxHost,Desktop,Realtime,Controllers,CodecAndTransport}.md tools/Run-LinuxHost.sh "$stage/"
+cp LICENSE THIRD_PARTY_NOTICES.md docs/{LinuxHost,Desktop,Realtime,Latency,Benchmark,Controllers,CodecAndTransport}.md tools/Run-LinuxHost.sh "$stage/"
 mkdir -p "$stage/results"
-cp docs/results/{worker,pad-latency,desktop-*}.csv "$stage/results/"
+cp docs/results/*.csv docs/results/appservice-wss.txt "$stage/results/"
 tar -C "$stage" -czf artifacts/remote-game-linux-host.tar.gz .
 printf '%s\n' "$PWD/artifacts/remote-game-linux-host.tar.gz"

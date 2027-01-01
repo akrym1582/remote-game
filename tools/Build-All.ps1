@@ -17,9 +17,9 @@ cmake -S src/Media -B artifacts/native -A x64 "-DFFMPEG=$env:FFMPEG"
 cmake --build artifacts/native --config Release
 Copy-Item artifacts/native/Release/RemoteMedia.dll $target -Force
 if (!(Test-Path "$target/Nefarius.ViGEm.Client.dll")) { throw "ViGEm client missing" }
-Copy-Item docs/Controllers.md,docs/LinuxHost.md,docs/Realtime.md,docs/Desktop.md,docs/CodecAndTransport.md $target -Force
+Copy-Item docs/Controllers.md,docs/LinuxHost.md,docs/Realtime.md,docs/Latency.md,docs/Benchmark.md,docs/Desktop.md,docs/CodecAndTransport.md $target -Force
 New-Item -ItemType Directory -Force "$target/results" | Out-Null
-Copy-Item docs/results/worker.csv,docs/results/pad-latency.csv,docs/results/desktop-*.csv "$target/results" -Force
+Copy-Item docs/results/*.csv,docs/results/appservice-wss.txt "$target/results" -Force
 Copy-Item LICENSE,THIRD_PARTY_NOTICES.md $target -Force
 Compress-Archive "$target/*" artifacts/remote-game-win-x64-unsigned.zip -Force
 if ($Drivers) { & "$PSScriptRoot/Build-Drivers.ps1" }

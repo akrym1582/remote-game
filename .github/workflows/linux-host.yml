@@ -88,6 +88,9 @@ jobs:
           tar -tzf remote-game-linux-host.tar.gz > linux-host-files.txt
           grep -Fx './x11-capture' linux-host-files.txt
           grep -Fx './Realtime.md' linux-host-files.txt
+          grep -Fx './Latency.md' linux-host-files.txt
+          grep -Fx './Benchmark.md' linux-host-files.txt
+          grep -Fx './results/realtime-renderers.csv' linux-host-files.txt
           grep -Fx './rtc' linux-host-files.txt
           grep -Fx './wayland.py' linux-host-files.txt
           grep -Fx './Host.dll' linux-host-files.txt
@@ -131,4 +134,4 @@ jobs:
           gh release create "$RELEASE_TAG" remote-game-linux-host.tar.gz remote-game-web.zip SHA256SUMS.txt \
             --verify-tag --prerelease --latest=false \
             --title "Remote Game $RELEASE_TAG (Web / Linux X11 / Wayland)" \
-            --notes "新規導入は remote-game-linux-host.tar.gz を展開し LinuxHost.md を開いてください。低遅延 WSS は Worker Canvas2D が既定です。X11 の変更検知、90 / 120 fps、帯域調整、短い音声パケットは同じ版のホストで試してください。Web 画面のみの更新は remote-game-web.zip を使えます。[低遅延設定](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/Realtime.md)"
+            --notes "新規導入は remote-game-linux-host.tar.gz を展開し LinuxHost.md を開いてください。低遅延 WSS は WebGL2 を優先し、使えない場合は Canvas2D に切り替えます。X11 の変更検知、90 / 120 fps、帯域調整、短い音声パケットは同じ版のホストで試してください。Web 画面のみの更新は remote-game-web.zip を使えます。[低遅延設定](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/Realtime.md) ・ [方式別の遅延](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/Latency.md)"

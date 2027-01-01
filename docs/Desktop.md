@@ -46,7 +46,9 @@ dotnet RemoteGame.Desktop.dll https://game.example.com:7443 --60fps --rtc --gpu
 - どちらも個別に指定できます。既定は WSS と CPU です。
 - ビルドする場合は Linux で .NET 10 SDK と Go 1.25.5 を用意し、ルートで `dotnet restore --locked-mode` の後に `./tools/Build-Desktop.sh` を実行します。成果物は artifacts/desktop に出力されます。
 
-## 仮想環境での遅延比較
+## 仮想環境での遅延比較（初期版）
+
+開発版のブラウザ、WSS、WebRTC、デスクトップ版は [方式別の遅延早見表](Latency.md) で比較できます。以下の表は初期の Linux ホスト `7aff399` の記録です。
 
 仮想キー入力から、操作端末の仮想画面で明暗の切り替わりを検出するまでの時間です。P95 は 50 件を昇順にした 48 件目で、小さいほど速く反応します。
 

@@ -137,6 +137,14 @@ def measure(client, run):
                 ms = (time.monotonic_ns() - start) / 1e6
                 if i >= 0:
                     print(f"{client},{run},{i+1},{ms:.3f}", flush=True)
+            # Probe visible frame pacing in a separate period. Never poll the
+            # moving strip while measuring input-to-display latency.
+            seconds = int(os.getenv("VISIBLE_SECONDS", "0"))
+            if seconds:
+                from visible_intervals import observe
+                time.sleep(.25)
+                visible = observe(x, d, root, seconds)
+                print(json.dumps({"visible": visible}), file=sys.stderr, flush=True)
             if client == "web":
                 app.send_signal(signal.SIGUSR2)
                 if app.stdout.readline().strip() != b"VERIFIED":

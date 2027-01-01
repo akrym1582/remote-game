@@ -7,13 +7,28 @@ const fs = require("node:fs");
     // Optional software GPU test only, in a disposable browser on localhost.
     // Apply the same switches to every arm of a renderer comparison.
     args: ["--allow-loopback-in-peer-connection", "--window-position=0,0", "--window-size=1280,720",
-      ...(process.env.NO_WEBGL === "1" ? ["--disable-webgl"] : []),
       ...(process.env.SOFTWARE_WEBGL === "1" ? ["--enable-unsafe-swiftshader"] : []),
       ...(process.env.SOFTWARE_WEBGPU === "1" ?
         ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu", "--enable-gpu-rasterization"] : [])],
   });
   try {
     const page = await browser.newPage({viewport: null, ignoreHTTPSErrors: true});
+    let blockedWorkerGL = false;
+    if (process.env.NO_WEBGL === "1") {
+      // Some Chromium builds keep WebGL2 enabled in OffscreenCanvas even with
+      // --disable-webgl. Make just the test draw Worker's context unavailable.
+      await page.route("**/assets/worker-*.js", async route => {
+        const response = await route.fetch();
+        if (!response.ok()) throw Error("Draw worker bundle unavailable");
+        const block = `OffscreenCanvas.prototype.getContext = new Proxy(OffscreenCanvas.prototype.getContext, {
+          apply(target, receiver, args) {
+            return args[0] === 'webgl2' ? null : Reflect.apply(target, receiver, args);
+          }
+        });\n`;
+        await route.fulfill({response, body: block + await response.text()});
+        blockedWorkerGL = true;
+      });
+    }
     if (process.env.RG_TEST_RELAY === "1") {
       await page.addInitScript(() => {
         window.RTCPeerConnection = class extends RTCPeerConnection {
@@ -88,6 +103,7 @@ const fs = require("node:fs");
       await page.getByTitle("統計").click();
     }
     await verify(renderer);
+    if (process.env.NO_WEBGL === "1" && !blockedWorkerGL) throw Error("WebGL2 failure not exercised");
     if(process.env.SWITCH_RENDERER === "1") {
       for(const choice of ["Canvas2D", "WebGPU", "Worker"]) {
         await page.locator("nav button").nth(4).click();

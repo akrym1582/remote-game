@@ -78,6 +78,7 @@ for scene in args.scenes:
                 seed = 42 + cycle * 2 + index // 2
                 print(f"Launch {launch} {scene} {profile} {version} seed {seed}", file=sys.stderr)
                 env = dict(os.environ, RTC=str(int(profile.endswith("-rtc"))),
+                           VISIBLE_SECONDS="0",
                            REQUIRE_WEBGL2=str(int(args.require_webgl2 and version == "new" and profile == "web-auto")),
                            RG_TEST_RELAY=str(int(profile == "web-rtc")), CHECK_WORKER_SOCKET=str(int(version == "new")),
                            PAD="0", GPU="0", STAGES=str(int(client == "web" or version == "new")),

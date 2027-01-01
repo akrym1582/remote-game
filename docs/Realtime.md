@@ -1,5 +1,7 @@
 # 低遅延設定の選び方（開発版）
 
+[方式別の遅延早見表](Latency.md) で普段の反応と、遅れが大きいときの値を比較できます。
+
 このページは開発中のホストとクライアントを組み合わせる場合の手順です。配布中の Windows alpha.2、Linux / Web linux.3、デスクトップ desktop.3 には、以下の新しい設定は含まれません。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
 
 ## まず試す設定
