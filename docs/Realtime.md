@@ -2,7 +2,7 @@
 
 [方式別の遅延早見表](Latency.md) で普段の反応と、遅れが大きいときの値を比較できます。
 
-Windows alpha.6 または Linux linux.6 のホストと同梱の Web または desktop.5 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
+Windows alpha.6 または Linux linux.6 のホストと同梱の Web または desktop.6 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
 
 ## まず試す設定
 
@@ -42,10 +42,10 @@ WebGPU は映像をテクスチャとして取り込み、GPU に描画を指示
 
 ## .NET 10 デスクトップで試す
 
-配布フォルダーを開き、URL を置き換えます。パスワードは画面に求められたときだけ入力します。開発版の WebRTC 直結・TURN・WSS の選択は [デスクトップの通信方式](Desktop.md#通信方式の自動選択開発版) を参照してください。
+配布フォルダーを開き、URL を置き換えます。パスワードは画面に求められたときだけ入力します。desktop.6 の WebRTC 直結・TURN・WSS の選択は [デスクトップの通信方式](Desktop.md#通信方式の自動選択) を参照してください。
 
 ```sh
-dotnet RemoteGame.Desktop.dll https://game.example.com:7443 --60fps --gpu --stats
+./RemoteGame.Desktop https://game.example.com:7443 --60fps --gpu --stats
 ```
 
 - 標準は WSS、H.264、720p30、目標 4 Mbps 固定、CPU 復号です。90 / 120 fps は `--90fps` / `--120fps` のいずれか、1080p は `--1080p` を指定します。画面の垂直同期は既定でオフです。画面が横に割れて見える場合は `--vsync` を試します。

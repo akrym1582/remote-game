@@ -1,12 +1,24 @@
 name: Desktop release
 on:
+  pull_request:
+    paths:
+      - 'src/Desktop/**'
+      - 'src/Rtc/**'
+      - 'src/Shared/**'
+      - 'src/Media/CMakeLists.txt'
+      - 'tests/fixtures/desktop-blue.h264.base64'
+      - 'tools/Build-Desktop*'
+      - 'tools/Build-LinuxMedia.sh'
+      - '.github/workflows/desktop-release.yml'
   push:
     tags: ['v*-desktop.*']
 permissions:
   contents: read
+
 jobs:
-  package:
+  linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,51 +30,102 @@ jobs:
         with:
           go-version-file: src/Rtc/go.mod
           cache-dependency-path: src/Rtc/go.sum
-      - uses: ./.github/actions/desktop-native
-      - run: |
-          dotnet restore --locked-mode
-          dotnet test --no-restore
-          ./tools/Build-Desktop.sh
-          cd artifacts/desktop
-          test -s RemoteGame.Desktop.dll
-          test -s LICENSE-Concentus.txt
-          test -s Desktop.md
-          test -s Realtime.md
-          test -s Latency.md
-          test -s Benchmark.md
-          test -s results/realtime-renderers.csv
-          test -s RemoteVideo-62.dll
-          test -s libRemoteVideo-60.so
-          zip -qr ../remote-game-desktop.zip .
-          cd ..
-          unzip -t remote-game-desktop.zip
-          sha256sum remote-game-desktop.zip > SHA256SUMS.txt
+      - name: Install system video libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-2.0-0 libavcodec-dev libavutil-dev libx11-dev libva-dev libegl-dev libgles-dev
+      - run: ./tools/Build-DesktopLinux.sh
+      - name: Test extracted Linux build
+        run: |
+          mkdir -p artifacts/release
+          tar -czf artifacts/release/remote-game-desktop-linux-x64.tar.gz -C artifacts/desktop-linux-x64 .
+          mkdir "$RUNNER_TEMP/desktop"
+          tar -xzf artifacts/release/remote-game-desktop-linux-x64.tar.gz -C "$RUNNER_TEMP/desktop"
+          base64 -d tests/fixtures/desktop-blue.h264.base64 > "$RUNNER_TEMP/desktop-blue.h264"
+          test -x "$RUNNER_TEMP/desktop/receiver"
+          test -s "$RUNNER_TEMP/desktop/LICENSE-dotnet.txt"
+          test -s "$RUNNER_TEMP/desktop/libRemoteVideo-60.so"
+          test -s "$RUNNER_TEMP/desktop/Desktop.md"
+          test -z "$(find "$RUNNER_TEMP/desktop" \( -iname '*avcodec*' -o -iname '*avutil*' -o -iname '*sdl2*' \) -print -quit)"
+          SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software DOTNET_ROOT="$RUNNER_TEMP/no-dotnet" PATH=/usr/bin:/bin \
+            "$RUNNER_TEMP/desktop/RemoteGame.Desktop" --check-video "$RUNNER_TEMP/desktop-blue.h264"
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-release
-          path: |
-            artifacts/remote-game-desktop.zip
-            artifacts/SHA256SUMS.txt
+          name: desktop-linux
+          path: artifacts/release/remote-game-desktop-linux-x64.tar.gz
           if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/Rtc/go.mod
+          cache-dependency-path: src/Rtc/go.sum
+      - name: Build portable Windows x64 client
+        shell: pwsh
+        run: ./tools/Build-DesktopWindows.ps1 -Output artifacts/desktop-win-x64 -Work "${{ runner.temp }}/desktop-deps"
+      - name: Test extracted Windows build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts/release | Out-Null
+          $zip = 'artifacts/release/remote-game-desktop-win-x64.zip'
+          Compress-Archive artifacts/desktop-win-x64/* $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP/desktop"
+          Copy-Item "$env:RUNNER_TEMP/desktop-deps/ffmpeg-source.tar.gz" artifacts/release/
+          $bytes = [Convert]::FromBase64String((Get-Content tests/fixtures/desktop-blue.h264.base64 -Raw))
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP/desktop-blue.h264", $bytes)
+          Push-Location "$env:RUNNER_TEMP/desktop"
+          try {
+            foreach ($file in 'RemoteGame.Desktop.exe','receiver.exe','coreclr.dll','SDL2.dll','avcodec-62.dll','avutil-60.dll','swresample-6.dll','RemoteVideo-62.dll','Desktop.md','LICENSE-FFmpeg.txt','LICENSE-dotnet.txt') {
+              if (!(Get-Item $file).Length) { throw "Missing $file" }
+            }
+            $env:DOTNET_ROOT = "$env:RUNNER_TEMP/no-dotnet"
+            $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+            $env:Path = "$env:SystemRoot/System32;$env:SystemRoot"
+            $env:SDL_VIDEODRIVER = 'dummy'
+            $env:SDL_RENDER_DRIVER = 'software'
+            ./RemoteGame.Desktop.exe --check-video "$env:RUNNER_TEMP/desktop-blue.h264"
+            if ($LASTEXITCODE -ne 0) { throw "Portable H.264 test failed: $LASTEXITCODE" }
+          } finally { Pop-Location }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: artifacts/release/*
+          if-no-files-found: error
+
   publish:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    needs: package
+    needs: [linux, windows]
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: desktop-release
+          pattern: desktop-*
+          merge-multiple: true
       - env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-desktop\.[0-9]+$ ]] || exit 1
+          assets=(remote-game-desktop-win-x64.zip remote-game-desktop-linux-x64.tar.gz ffmpeg-source.tar.gz)
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create "$TAG" remote-game-desktop.zip SHA256SUMS.txt \
+          gh release create "$TAG" "${assets[@]}" SHA256SUMS.txt \
             --verify-tag --prerelease --latest=false \
             --title "Remote Game $TAG | .NET 10 デスクトップクライアント" \
-            --notes "Assets の **remote-game-desktop.zip** を展開し、Desktop.md を開いてください。[起動手順](https://github.com/$GH_REPO/blob/$TAG/docs/Desktop.md) ・ [方式別の遅延](https://github.com/$GH_REPO/blob/$TAG/docs/Latency.md)
+            --notes "Windows x64 は ZIP を展開し、RemoteGame.Desktop.exe を起動します。.NET 10、SDL2、FFmpeg の復号用 DLL を同梱しています。Linux x64 は tar.gz を展開し、RemoteGame.Desktop を起動します。.NET 10 を同梱し、SDL2 と FFmpeg は OS の共有ライブラリを使います。いずれも接続先の HTTPS URL を引数で指定してください。
 
-          操作端末用の試験版です。ホスト、.NET 10 Runtime x64、SDL2、FFmpeg 6〜8 shared が必要です。H.264 では WebRTC の直接接続または TURN 中継を試し、映像を受信できない場合は WSS に切り替えます。既定は CPU 復号です。WebRTC、90 / 120 fps、GPU 直接表示と XInput は Realtime.md を参照してください。Linux 仮想環境で CPU 再生を確認しました。実 GPU と Windows 実機は未検証です。"
+          H.264 では WebRTC の直接接続または TURN 中継を試し、受信できない場合は WSS に切り替えます。両 OS の CI で展開した配布物を起動し、H.264 の CPU 復号と SDL2 への描画を検証しています。
+
+          [OS 別の起動手順](https://github.com/$GH_REPO/blob/$TAG/docs/Desktop.md) ・ [方式別の遅延](https://github.com/$GH_REPO/blob/$TAG/docs/Latency.md)"

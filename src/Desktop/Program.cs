@@ -7,6 +7,28 @@ using System.Text;
 using System.Text.Json;
 using static Native;
 
+if (args is ["--check-video", var file])
+{
+    try
+    {
+        using var input = File.OpenRead(file);
+        if (input.Length is <= 0 or > 4194304) throw new InvalidDataException("Invalid H.264 sample size");
+        var frame = new byte[28 + (int)input.Length];
+        input.ReadExactly(frame.AsSpan(28));
+        using var player = new Player(960, 540, "H264", false);
+        player.Start(sound: false, gpu: false);
+        if (!player.Decode(frame, frame.Length - 28, key: true) || !player.Present())
+            throw new InvalidDataException("Sample did not produce a visible H.264 frame");
+        Console.WriteLine("H.264 decode and SDL2 presentation OK");
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+}
+
 if (args.Length == 0 || !Uri.TryCreate(args[0], UriKind.Absolute, out var host) ||
     host.Scheme != "https" || host.UserInfo != "" || host.PathAndQuery != "/" || host.Fragment != "" ||
     args.Count(a => a is "--60fps" or "--90fps" or "--120fps") > 1 ||

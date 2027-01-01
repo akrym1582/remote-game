@@ -6,7 +6,7 @@ Remote Game 自身のコードはリポジトリ既存の MIT ライセンスで
 |---|---|---|
 |ホスト|.NET SDK 10.0.404、ASP.NET Core|MIT 等。framework-dependent 配布。Windows 対応ランタイムは別途導入|
 |IIS プロキシ|Microsoft YARP 2.3.0、System.IO.Hashing 8.0.0|MIT。IIS と ASP.NET Core Hosting Bundle は別途導入|
-|デスクトップ|SDL2、FFmpeg 6〜8 shared、Concentus 2.2.2、Pion（RTC 行参照）|SDL2（zlib）と FFmpeg は別途導入。Concentus のライセンスは発行時に同梱|
+|デスクトップ|SDL2、FFmpeg 6〜8 shared、Concentus 2.2.2、Pion（RTC 行参照）|Windows ポータブル版は .NET 10、SDL2（zlib）、FFmpeg の LGPL shared DLL を同梱。Linux は .NET 10 を同梱し SDL2・FFmpeg はシステム版を使用。ライセンスと通知は配布物に同梱|
 |音声|NAudio 2.2.1、Concentus 2.2.2|MIT、BSD 3 条項系。著作権表示と免責条項を維持|
 |RTC|Go 1.25.5、Pion WebRTC v4.2.32、rtp 1.10.6、rtcp 1.2.21|Go は BSD 系、Pion は MIT。依存する各モジュールの表示を維持|
 |Web|React / React DOM 19.3.1、Tailwind CSS 4.3.5、lucide-react 1.98.0|MIT、Lucide は ISC と原由来アイコンの MIT|
@@ -16,7 +16,7 @@ Remote Game 自身のコードはリポジトリ既存の MIT ライセンスで
 |ビルド時のみ|@webgpu/types 0.1.74、Zig 0.14.1|BSD-3-Clause、MIT。型定義とツール本体は同梱しない|
 |ドライバー|Windows SDK / WDK 26100、KMDF、VHF|Microsoft の利用条件と署名要件を適用。WDK 本体、サンプル、証明書を同梱しない|
 
-FFmpeg は動的リンクです。一般配布時は [FFmpeg の法的注意](https://ffmpeg.org/legal.html) に沿い、実ビルドの configure 引数、ライセンス、対応ソース、改変・再リンクの条件を確認します。Linux の X11 ヘルパーは OS の libavcodec 経由で libx264 を使います。GPL 有効ビルドを使ったバイナリの提供時はその条件と対応するソースの提供義務を確認してください。FFmpeg、libx264、libx265 本体は同梱しません。[AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF)、[Video Codec SDK](https://developer.nvidia.com/video-codec-sdk) と配布先の契約を確認してください。AV1、HEVC、H.264 の特許・プール・利用料の適用はコードのライセンスと別に商用利用・公開前に専門家へ確認が必要です。
+FFmpeg は動的リンクです。一般配布時は [FFmpeg の法的注意](https://ffmpeg.org/legal.html) に沿い、実ビルドの configure 引数、ライセンス、対応ソース、改変・再リンクの条件を確認します。Linux の X11 ヘルパーは OS の libavcodec 経由で libx264 を使います。GPL 有効ビルドを使ったバイナリの提供時はその条件と対応するソースの提供義務を確認してください。Windows デスクトップ配布物には LGPL の FFmpeg DLL と構成情報を含め、対応する FFmpeg ソースを同じ Release に掲載します。差し替え可能な DLL として配布します。ホスト、Linux デスクトップでは FFmpeg を同梱しません。[AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF)、[Video Codec SDK](https://developer.nvidia.com/video-codec-sdk) と配布先の契約を確認してください。AV1、HEVC、H.264 の特許・プール・利用料の適用はコードのライセンスと別に商用利用・公開前に専門家へ確認が必要です。
 
 以下は使用パッケージのライセンス文書です。再ビルドやバージョン変更時には配布物と照らし合わせて更新してください。
 

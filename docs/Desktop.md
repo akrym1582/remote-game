@@ -5,21 +5,38 @@
 ## 起動する
 
 1. ホストを起動し、操作側のブラウザで HTTPS の接続先が証明書の警告なしで開くことを確認します。ブラウザで接続済みなら切断します。操作できるのは同時に 1 人です。
-2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.5) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
-3. 操作側に [.NET 10 Runtime x64](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) と次のライブラリを入れます。
-   - Ubuntu 24.04 / Debian 13 は端末で `sudo apt install libsdl2-2.0-0 ffmpeg` を実行します。
-   - Windows は [SDL2 の win32-x64 ZIP](https://github.com/libsdl-org/SDL/releases?q=SDL2) の `SDL2.dll` と [FFmpeg x64 shared 版](https://ffmpeg.org/download.html#build-windows) の bin 内の DLL 一式を展開先の `RemoteGame.Desktop.dll` と同じ場所に置きます。FFmpeg は 6〜8 系が対象です。
-4. 展開先でターミナルを開き、次の URL をホストの実際の URL に置き換えて実行します。パスワードは求められたときに入力して Enter を押します。入力文字は表示されません。
+2. [デスクトップ版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.6) の Assets から OS に合うファイルを取得して展開します。
+3. 下の OS 別コマンドでホストの URL を指定し、求められたらパスワードを入力します。手入力の文字は表示されません。
+4. 映像をクリックして操作します。最初のクリックもホストへ届くため、何もない場所を選んでください。Esc または別ウィンドウへの切り替えで操作を解除します。F11 で全画面を切り替えます。
 
-```sh
-dotnet RemoteGame.Desktop.dll https://game.example.com:7443
+### Windows x64
+
+`remote-game-desktop-win-x64.zip` を展開します。.NET 10、SDL2、FFmpeg の復号用 DLL と WebRTC 受信プログラムを同梱しています。展開先の PowerShell で実行します。
+
+```powershell
+.\RemoteGame.Desktop.exe https://game.example.com:7443
 ```
 
-5. 映像が出たら画面をクリックして操作します。最初のクリックもホストへ届くため、何もない場所を選んでください。Esc または別ウィンドウへの切り替えで操作を解除します。F11 で全画面を切り替え、ウィンドウを閉じると終了します。
+### Linux x64
+
+`remote-game-desktop-linux-x64.tar.gz` を展開します。.NET 10 と WebRTC 受信プログラムを同梱し、SDL2 と FFmpeg は OS の共有ライブラリを使用します。
+
+|OS|必要なパッケージ|
+|---|---|
+|Ubuntu 24.04|`sudo apt install libsdl2-2.0-0 libavcodec60 libavutil58`|
+|Debian 13|`sudo apt install libsdl2-2.0-0 libavcodec61 libavutil59`|
+
+展開先で実行します。
+
+```sh
+./RemoteGame.Desktop https://game.example.com:7443
+```
+
+Linux の VAAPI 直接表示プラグインはビルド対象と同じ FFmpeg ABI があるときに使えます。本 Release の Linux プラグインは Ubuntu 24.04 向けです。
 
 標準は 720p・30 fps、目標 4 Mbps 固定、先頭ディスプレイです。60 fps は `--60fps`、1080p は `--1080p`、音声デバイスがない場合は `--mute` を末尾に追加します。各オプションは併用できます。
 
-HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。Entra ID ログイン、相対マウス、自動再接続は未対応です。切れた場合は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
+HTTPS パスワード認証、WebRTC と WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。Entra ID ログインと相対マウスは未対応です。WSS 切断後は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
 
 desktop.5の新しいオプションは [低遅延の設定と統計](Realtime.md) と [ゲームパッドの使い方](Controllers.md) を参照してください。旧版の desktop.3 で使える GPU 経路は NVIDIA NVDEC です。desktop.5の `--gpu` では Windows の D3D11VA と Linux X11 の VAAPI による直接表示を先に試します。
 
@@ -33,7 +50,7 @@ desktop.5の新しいオプションは [低遅延の設定と統計](Realtime.m
 |`--pad` / `--xinput`|SDL2 か Windows 用 XInput を 1 つ選択。XInput は描画処理とは別に読み取る|
 
 
-## 通信方式の自動選択（開発版）
+## 通信方式の自動選択
 
 Windows x64 と Linux x64 共通です。通信方式のオプションを付けずに H.264 で起動すると、Pion の ICE で WebRTC の直接接続と、ホストが設定した TURN 中継を試します。候補の選定では直接接続を優先します。端末に出る `Transport: WebRTC (Direct)`、`Transport: WebRTC (TURN)`、`Transport: WSS` で使われた方式を確認できます。
 
@@ -41,7 +58,7 @@ Windows x64 と Linux x64 共通です。通信方式のオプションを付け
 - `--rtc` は WebRTC 固定、`--wss` は WSS 固定です。AV1 / HEVC を指定した場合は WSS を使います。`--auto` は帯域調整の指定です。
 - TURN は [ホスト側の ICE 設定](AzureSetup.md) が必要です。通常の HTTPS/WSS の接続先と証明書は WebRTC でも使います。
 
-公開中の desktop.5 は WSS が既定で、WebRTC を使うには `--rtc` が必要です。
+旧版 desktop.5 は WSS が既定で、WebRTC を使うには `--rtc` が必要です。
 
 ## 旧版 desktop.3 で WebRTC と NVIDIA GPU を試す
 
