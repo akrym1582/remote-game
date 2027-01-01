@@ -52,6 +52,8 @@ sealed class LinuxCapture : IDisposable
     bool header;
     int lengthSize;
 
+    internal LinuxCapture(Stream input) => stream = input;
+
     public LinuxCapture(Settings s, IDesktopInput desktop)
     {
         if (desktop is Wayland portal)
@@ -86,27 +88,51 @@ sealed class LinuxCapture : IDisposable
             int size = (tag[1] << 16) | (tag[2] << 8) | tag[3];
             if (size > 4 * 1024 * 1024)
                 throw new InvalidDataException("FLV tag size");
-            if (payload.Length < size + 4)
-                payload = new byte[Math.Max(size + 4, payload.Length * 2)];
-            await stream.ReadExactlyAsync(payload.AsMemory(0, size + 4), token);
-            if (tag[0] != 9 || size < 5 || (payload[0] & 15) != 7)
+            // Reserve header and SPS/PPS space before the compressed NAL units.
+            int prefix = Wire.HeaderSize + parameters.Length - 5;
+            int required = prefix + size + 4;
+            if (payload.Length < required)
+                payload = new byte[Math.Max(required, payload.Length * 2)];
+            await stream.ReadExactlyAsync(payload.AsMemory(prefix, size + 4), token);
+            var body = payload.AsSpan(prefix, size);
+            if (tag[0] != 9 || size < 5 || (body[0] & 15) != 7)
                 continue;
-            if (payload[1] == 0)
+            if (body[1] == 0)
             {
                 using var config = new MemoryStream();
-                ReadConfig(payload.AsSpan(5, size - 5), config);
+                ReadConfig(body[5..], config);
                 parameters = config.ToArray();
             }
-            else if (payload[1] == 1 && lengthSize != 0)
+            else if (body[1] == 1 && lengthSize != 0)
             {
-                bool key = payload[0] >> 4 == 1;
+                bool key = body[0] >> 4 == 1;
+                if (lengthSize == 4)
+                {
+                    AnnexB(body[5..]);
+                    int offset = key ? 0 : parameters.Length;
+                    if (key) parameters.CopyTo(payload, Wire.HeaderSize);
+                    return (payload.AsMemory(offset, prefix + size - offset), key);
+                }
                 frame.SetLength(Wire.HeaderSize);
                 frame.Position = Wire.HeaderSize;
                 if (key)
                     frame.Write(parameters);
-                WriteUnits(payload.AsSpan(5, size - 5), frame, lengthSize, int.MaxValue);
+                WriteUnits(body[5..], frame, lengthSize, int.MaxValue);
                 return (frame.GetBuffer().AsMemory(0, (int)frame.Length), key);
             }
+        }
+    }
+
+    // Four-byte AVC lengths occupy exactly the space of Annex B start codes.
+    static void AnnexB(Span<byte> units)
+    {
+        while (!units.IsEmpty)
+        {
+            if (units.Length < 4) throw new InvalidDataException("AVC length");
+            uint length = BinaryPrimitives.ReadUInt32BigEndian(units);
+            if (length == 0 || length > units.Length - 4) throw new InvalidDataException("AVC unit");
+            BinaryPrimitives.WriteUInt32BigEndian(units, 1);
+            units = units[(4 + (int)length)..];
         }
     }
 

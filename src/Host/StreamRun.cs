@@ -174,9 +174,11 @@ sealed class StreamRun(Settings s, int generation)
     {
         long window = 0, lastFeedback = 0;
         int count = 0;
+        var buffer = new byte[512];
         while (true)
         {
-            var p = await Wire.Receive(control, 512, Token);
+            int size = await Wire.ReceiveInto(control, buffer, Token);
+            var p = buffer.AsSpan(0, size);
             long now = Environment.TickCount64;
             if (now - window >= 1000)
             {
@@ -230,9 +232,9 @@ sealed class StreamRun(Settings s, int generation)
         while (await timer.WaitForNextTickAsync(Token))
         {
             long pts = Micros;
-            var data = cap.NextView(Interlocked.Exchange(ref force, 0) != 0, quality.Mbps);
+            var packet = cap.NextPacket(Interlocked.Exchange(ref force, 0) != 0, quality.Mbps);
             encode = (Micros - pts) / 1000d;
-            if (data.Length == 0)
+            if (packet.Length == Wire.HeaderSize)
                 continue;
             if (!streaming)
             {
@@ -249,7 +251,8 @@ sealed class StreamRun(Settings s, int generation)
                 });
             }
             var start = Micros;
-            await Send(Wire.Pack(1, generation, ++seq, pts, 1000000 / s.Fps, cap.Key, data.Span));
+            Wire.WriteHeader(packet.Span, 1, generation, ++seq, pts, 1000000 / s.Fps, cap.Key);
+            await Send(packet);
             wait = (Micros - start) / 1000d;
             if (wait > 150)
                 Interlocked.Exchange(ref force, 1);

@@ -11,6 +11,8 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     connected = false;
   let motionTimer: ReturnType<typeof setTimeout> | undefined;
   let lastMotion = -Infinity;
+  let lastPad: Uint8Array | undefined;
+  let padSentAt = -Infinity;
   const mapping = s.mapping.split(",").map(Number);
   function release() {
     if (enabled) send(Uint8Array.of(1, 0));
@@ -19,6 +21,7 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     motionTimer = undefined;
     lastMotion = -Infinity;
     pos = undefined;
+    lastPad = undefined;
     buttons.clear();
     sticks.fill(0);
     if (document.pointerLockElement) document.exitPointerLock();
@@ -146,8 +149,6 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     p[0] = 1;
     p[1] = 3;
     p[12] = 1;
-    v.setUint32(4, ++seq, true);
-    v.setUint32(8, now, true);
     let mask = 0;
     for (let i = 0; i < 12; i++) if (value(i) > 0.5) mask |= 1 << i;
     v.setUint16(13, mask, true);
@@ -164,6 +165,13 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     const x = value(15) - value(14),
       y = value(13) - value(12);
     p[27] = x || y ? (Math.round((Math.atan2(x, -y) * 4) / Math.PI) + 8) % 8 : 8;
+    // Keep refreshing unchanged reports for unreliable RTC delivery. Edges,
+    // including the final neutral report, must never wait for that refresh.
+    if (lastPad && now - padSentAt < 50 && p.every((b, i) => i < 12 || b === lastPad![i])) return;
+    lastPad = p;
+    padSentAt = now;
+    v.setUint32(4, ++seq, true);
+    v.setUint32(8, now, true);
     send(p);
   }
   poll = requestAnimationFrame(tick);

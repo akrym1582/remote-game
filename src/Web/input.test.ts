@@ -62,3 +62,33 @@ test("low latency sends leading motion immediately and cancels trailing motion o
     vi.unstubAllGlobals();
   }
 });
+
+test("unchanged pad refreshes at 50 ms while changes and rearming bypass the limit", () => {
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("document", new EventTarget());
+  let tick: FrameRequestCallback;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    tick = cb;
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const reports: Uint8Array[] = [];
+  const input = controls(new EventTarget() as HTMLElement, { ...defaults, pad: false }, (p) => {
+    if (p[1] === 3) reports.push(p);
+  });
+  try {
+    input.arm();
+    for (let t = 0; t <= 50; t += 10) tick!(t);
+    expect(reports).toHaveLength(2);
+    input.button(0, true);
+    input.button(0, false);
+    input.release();
+    input.arm();
+    tick!(60);
+    expect(reports.map((p) => p[13])).toEqual([0, 0, 1, 0, 0]);
+    expect(reports.map((p) => p[4])).toEqual([1, 2, 3, 4, 5]);
+  } finally {
+    input.close();
+    vi.unstubAllGlobals();
+  }
+});

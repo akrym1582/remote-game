@@ -10,6 +10,7 @@ sealed class Player(int width, int height) : IDisposable
     readonly short[] pcm = new short[1920];
     IOpusDecoder? opus;
     bool full, initialized;
+    int packetSize;
     int textureFormat = -1;
 
     bool Open(string name)
@@ -67,16 +68,19 @@ sealed class Player(int width, int height) : IDisposable
 
     public bool Decode(byte[] data, int length)
     {
-        var buffer = av_mallocz((nuint)(length + 64));
-        if (buffer == 0) throw new OutOfMemoryException();
-        Marshal.Copy(data, 28, buffer, length);
-        if (av_packet_from_data(packet, buffer, length) < 0)
+        // FFmpeg may retain a reference. Reuse storage only after making it writable.
+        // grow/shrink preserve the zero padding required by the bitstream reader.
+        if (packetSize == 0) Check(av_new_packet(packet, length));
+        else
         {
-            av_free(buffer);
-            throw new InvalidDataException("AVPacket");
+            Check(av_packet_make_writable(packet));
+            if (length > packetSize) Check(av_grow_packet(packet, length - packetSize));
+            else if (length < packetSize) av_shrink_packet(packet, length);
         }
+        packetSize = length;
+        // AVPacket in FFmpeg 6–8 x64 starts with buf, pts, dts, data.
+        Marshal.Copy(data, 28, Marshal.ReadIntPtr(packet, 24), length);
         int result = avcodec_send_packet(context, packet);
-        av_packet_unref(packet);
         Check(result);
         bool available = false;
         while ((result = avcodec_receive_frame(context, decoded)) >= 0)

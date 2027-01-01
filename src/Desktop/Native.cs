@@ -37,8 +37,10 @@ static class Native
     [DllImport("avcodec")] public static extern int avcodec_open2(nint ctx, nint codec, nint options);
     [DllImport("avcodec")] public static extern void avcodec_free_context(ref nint ctx);
     [DllImport("avcodec")] public static extern nint av_packet_alloc();
-    [DllImport("avcodec")] public static extern int av_packet_from_data(nint packet, nint data, int size);
-    [DllImport("avcodec")] public static extern void av_packet_unref(nint packet);
+    [DllImport("avcodec")] public static extern int av_new_packet(nint packet, int size);
+    [DllImport("avcodec")] public static extern int av_packet_make_writable(nint packet);
+    [DllImport("avcodec")] public static extern int av_grow_packet(nint packet, int extra);
+    [DllImport("avcodec")] public static extern void av_shrink_packet(nint packet, int size);
     [DllImport("avcodec")] public static extern void av_packet_free(ref nint packet);
     [DllImport("avcodec")] public static extern int avcodec_send_packet(nint ctx, nint packet);
     [DllImport("avcodec")] public static extern int avcodec_receive_frame(nint ctx, nint frame);
@@ -46,8 +48,6 @@ static class Native
     [DllImport("avutil")] public static extern void av_frame_move_ref(nint dst, nint src);
     [DllImport("avutil")] public static extern void av_frame_unref(nint frame);
     [DllImport("avutil")] public static extern void av_frame_free(ref nint frame);
-    [DllImport("avutil")] public static extern nint av_mallocz(nuint bytes);
-    [DllImport("avutil")] public static extern void av_free(nint data);
     [DllImport("avutil")] public static extern int av_opt_set_int(nint obj, string name, long value, int flags);
 
     [StructLayout(LayoutKind.Explicit, Size = 56)]

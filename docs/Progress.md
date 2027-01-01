@@ -81,3 +81,9 @@ WSS の低遅延・自動設定では Canvas2D で非同期描画を要求。マ
 ## デスクトップの WebRTC と NVDEC
 
 Pion の受信子プロセス、H.264 再構成、Opus、受信完了通知、NVDEC と CPU への初期化時フォールバックを追加。Linux Xvfb の CPU 復号で 720p60 の中央値は旧版 WSS 30.7 ms、新版 WSS 20.8 ms、WebRTC 21.3 ms。[試験条件](Desktop.md)。GPU 実機、Windows 実行、WAN での検証は未実施。
+
+## ホスト・端末のデータ転送と復号の最適化
+
+送受信と復号のバッファーを再利用し、ブラウザ側の混雑時の復帰とパッド再送を調整。[Xvfb での新旧比較と再現手順](Benchmark.md)。720p60 WSS の P95 はブラウザで 398.5 → 143.7 ms、デスクトップで 154.6 → 76.4 ms。旧版の測定にもばらつきがあり実機での改善幅は未確認。
+
+.NET 20 件、Web 単体 7 件、Playwright 6 件、認証試験、Go、C++ レイアウト、Linux X11 配信・入力解除、ブラウザの再接続、デスクトップの WebRTC 映像・仮想音声を確認。Playwright の H.265 2 件はスキップ。Windows 実行、GPU 実機と実際の Wayland セッションは未検証。
