@@ -1,6 +1,6 @@
 # Remote Game
 
-> **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.5/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+> **.NET 10 デスクトップ版（試験版）**　[Windows / Linux x64 用の .NET 同梱版](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.6) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
 
 > **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.6) ｜ [導入手順](docs/LinuxHost.md)
 

@@ -6,6 +6,8 @@ sealed class Receiver : IDisposable
 {
     readonly Process child;
     readonly Stream output;
+    string? route;
+    public string? Route => Volatile.Read(ref route);
     public Receiver()
     {
         string name = OperatingSystem.IsWindows() ? "receiver.exe" : "receiver";
@@ -43,9 +45,23 @@ sealed class Receiver : IDisposable
 
     public async Task<int> Read(byte[] data, int generation, CancellationToken token)
     {
-        await output.ReadExactlyAsync(data.AsMemory(0, 5), token);
-        byte kind = data[0];
-        int size = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(1));
+        byte kind;
+        int size;
+        while (true)
+        {
+            await output.ReadExactlyAsync(data.AsMemory(0, 5), token);
+            kind = data[0];
+            size = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(1));
+            if (kind != 3) break;
+            if (size != 1) throw new InvalidDataException("Invalid RTC route");
+            await output.ReadExactlyAsync(data.AsMemory(0, 1), token);
+            Volatile.Write(ref route, data[0] switch
+            {
+                1 => "Direct",
+                2 => "TURN",
+                _ => throw new InvalidDataException("Invalid RTC route")
+            });
+        }
         if (kind is not (1 or 2) || size <= 0 || size > (kind == 1 ? 4194304 : 4096))
             throw new InvalidDataException("Invalid RTC packet");
         Array.Clear(data, 0, 28);
@@ -59,8 +75,12 @@ sealed class Receiver : IDisposable
 
     public void Dispose()
     {
-        child.StandardInput.Close();
-        if (!child.WaitForExit(500)) child.Kill();
-        child.Dispose();
+        try
+        {
+            child.StandardInput.Close();
+            if (!child.WaitForExit(500))
+                try { child.Kill(); } catch (InvalidOperationException) when (child.HasExited) { }
+        }
+        finally { child.Dispose(); }
     }
 }
