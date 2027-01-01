@@ -128,6 +128,7 @@ export class Stream {
     this.screen = renderer(
       this.el,
       choice,
+      !this.s.stable,
       (r) => {
         this.info.renderer = r;
       },
@@ -271,9 +272,11 @@ export class Stream {
         optimizeForLatency: true,
         hardwareAcceleration: "prefer-hardware",
       };
-      if (!(await VideoDecoder.isConfigSupported(config)).supported)
+      if (!(await VideoDecoder.isConfigSupported(config)).supported) {
         config.hardwareAcceleration = "no-preference";
-      if (!(await VideoDecoder.isConfigSupported(config)).supported) throw Error(codec + " 非対応");
+        if (!(await VideoDecoder.isConfigSupported(config)).supported)
+          throw Error(codec + " 非対応");
+      }
       if (this.ac.signal.aborted) return;
       this.info.profile = codec;
       this.decoder = new VideoDecoder({

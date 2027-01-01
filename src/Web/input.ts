@@ -9,10 +9,15 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     poll = 0,
     enabled = false,
     connected = false;
+  let motionTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastMotion = -Infinity;
   const mapping = s.mapping.split(",").map(Number);
   function release() {
     if (enabled) send(Uint8Array.of(1, 0));
     enabled = false;
+    clearTimeout(motionTimer);
+    motionTimer = undefined;
+    lastMotion = -Infinity;
     pos = undefined;
     buttons.clear();
     sticks.fill(0);
@@ -54,8 +59,7 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
       arm();
       el.setPointerCapture(e.pointerId);
       move(e);
-      if (pos) send(pos);
-      pos = undefined;
+      flushMotion();
       if (e.button < 3) send(Uint8Array.of(1, 5, e.button, 1));
     },
     opts,
@@ -63,6 +67,7 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
   el.addEventListener(
     "pointerup",
     (e) => {
+      if (pos) flushMotion();
       if (enabled && e.button < 3) send(Uint8Array.of(1, 5, e.button, 0));
     },
     opts,
@@ -93,7 +98,27 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     );
     pos = p;
   }
-  el.addEventListener("pointermove", move, opts);
+  function flushMotion() {
+    clearTimeout(motionTimer);
+    motionTimer = undefined;
+    if (!enabled || !pos) return;
+    const packet = pos;
+    pos = undefined;
+    lastMotion = performance.now();
+    send(packet);
+  }
+  el.addEventListener(
+    "pointermove",
+    (e) => {
+      move(e);
+      if (!pos || s.stable || motionTimer !== undefined) return;
+      // Send the leading event immediately, coalesce bursts below 200 Hz.
+      const delay = 5 - (performance.now() - lastMotion);
+      if (delay <= 0) flushMotion();
+      else motionTimer = setTimeout(flushMotion, Math.ceil(delay));
+    },
+    opts,
+  );
   el.addEventListener(
     "wheel",
     (e) => {
@@ -108,8 +133,7 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     poll = requestAnimationFrame(tick);
     if (!enabled || now - last < 8) return;
     last = now;
-    if (pos) send(pos);
-    pos = undefined;
+    if (s.stable && pos) flushMotion();
     sendPad(now);
   }
   function sendPad(now: number) {

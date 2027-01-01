@@ -122,6 +122,8 @@ if sys.argv[1] == "host":
     threading.Thread(target=react, daemon=True).start()
     print("client,run,sample,ms", flush=True)
     clients = ["desktop"] if os.getenv("DESKTOP_ONLY") == "1" else ["desktop", "web", "web", "desktop"]
+    if os.getenv("WEB_ONLY") == "1":
+        clients = ["web"]
     for run, client in enumerate(clients, 1):
         with tempfile.TemporaryDirectory() as temp:
             trial(client, run, Path(temp))

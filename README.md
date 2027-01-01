@@ -1,6 +1,8 @@
 # Remote Game
 
-> **.NET 10 デスクトップ版（試験版）**　[初版 ZIP（WSS・CPU）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.1/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+> **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.2/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+
+> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.2) ｜ [導入手順](docs/LinuxHost.md)
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
@@ -78,6 +80,6 @@ $env:ASPNETCORE_URLS = $env:Origin
 
 ## 遅延を抑えるには
 
-**初期設定は低遅延モード（「安定性優先」オフ）です。** WSS は復号後すぐに描画処理へ渡し、WebRTC は対応ブラウザーで映像の受信バッファーを短くするよう要求します。ブラウザーに保存済みの設定があれば優先されます。映像のカクつきが増えたら「安定性優先」をオンにしてください。タッチパッドのボタンはどちらでも押したときと離したときに送信します。
+**初期設定は低遅延モード（「安定性優先」オフ）です。** WSS 描画が「自動」のときは映像を復号後すぐに Canvas2D に描きます。マウス移動は最初のイベントを画面更新を待たずに送り、連続した移動は約 5 ms ごとにまとめます。WebRTC は対応ブラウザーで映像の受信バッファーを短くするよう要求します。ブラウザーに保存済みの設定があれば優先されます。映像のカクつきが増えたら「安定性優先」をオンにしてください。タッチパッドのボタンはどちらでも押したときと離したときに送信します。
 
 旧版から更新する場合は、直接接続では Host.exe を終了して新しい ZIP を別フォルダーに展開し、そちらから起動してください。App Service 経由では新しい remote-game-appservice.zip を再デプロイします。更新後はブラウザーを再読み込みしてください。[測定方法と結果](docs/Benchmark.md)

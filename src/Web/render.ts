@@ -6,6 +6,7 @@ export interface Renderer {
 export function renderer(
   parent: HTMLElement,
   choice: string,
+  lowLatency: boolean,
   report: (s: string) => void,
   shown: () => void,
 ): Renderer {
@@ -15,25 +16,25 @@ export function renderer(
     busy = false,
     closed = false;
   let paint: (f: VideoFrame) => void;
-  function fallback() {
+  function useCanvas() {
     if (closed) return;
     worker?.terminate();
     worker = undefined;
     canvas = document.createElement("canvas");
     parent.replaceChildren(canvas);
-    const ctx = canvas.getContext("2d")!;
-    report("Canvas2D");
+    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: lowLatency })!;
+    report(ctx.getContextAttributes?.().desynchronized ? "Canvas2D (desynchronized)" : "Canvas2D");
     paint = (f) => ctx.drawImage(f, 0, 0);
   }
   try {
-    if (choice === "Canvas2D") fallback();
+    if (choice === "Canvas2D" || (choice === "自動" && lowLatency)) useCanvas();
     else if (
       typeof Worker !== "undefined" &&
       typeof canvas.transferControlToOffscreen === "function"
     ) {
       worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
       const surface = canvas.transferControlToOffscreen();
-      worker.onerror = fallback;
+      worker.onerror = useCanvas;
       worker.onmessage = () => {
         busy = false;
         if (!closed) shown();
@@ -45,7 +46,7 @@ export function renderer(
       report("WebGL2");
     }
   } catch {
-    fallback();
+    useCanvas();
   }
   function resize(f: VideoFrame) {
     if (canvas.width !== f.displayWidth || canvas.height !== f.displayHeight) {
@@ -62,14 +63,14 @@ export function renderer(
           worker.postMessage(f, [f]);
           return true;
         } catch {
-          fallback();
+          useCanvas();
         }
       }
       resize(f);
       try {
         paint(f);
       } catch {
-        fallback();
+        useCanvas();
         resize(f);
         paint(f);
       }
