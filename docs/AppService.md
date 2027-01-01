@@ -20,7 +20,7 @@
 
 ## 3. VM の準備
 
-[README](https://github.com/akrym1582/remote-game#readme) の Windows 版手順に沿って .NET 10、FFmpeg 8 共有版、ゲーム用パスワードを準備します。通常の起動スクリプトは実行しません。普段ゲームをするユーザーで PowerShell を開き、Host.exe のフォルダーで実行します。
+[README](https://github.com/akrym1582/remote-game#readme) の Windows 版手順に沿って .NET 10、ゲーム用パスワードを準備します。Windows ホスト alpha.7 には FFmpeg DLL が入っています。同梱 DLL を使う場合は最新版の Run-AppServiceBackend.ps1 を使います。通常のホスト起動手順は実行しません。普段ゲームをするユーザーで PowerShell を開き、Host.exe のフォルダーで実行します。
 
 ```powershell
 $ip = '10.0.1.4'

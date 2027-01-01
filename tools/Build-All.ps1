@@ -1,5 +1,5 @@
 #requires -Version 7.3
-param([switch]$Drivers)
+param([switch]$Drivers,[switch]$BundleFFmpeg)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 Set-Location "$PSScriptRoot/.."
@@ -21,5 +21,9 @@ Copy-Item docs/Controllers.md,docs/LinuxHost.md,docs/Realtime.md,docs/Latency.md
 New-Item -ItemType Directory -Force "$target/results" | Out-Null
 Copy-Item docs/results/*.csv,docs/results/appservice-wss.txt "$target/results" -Force
 Copy-Item LICENSE,THIRD_PARTY_NOTICES.md $target -Force
+if ($BundleFFmpeg) {
+    . "$PSScriptRoot/WindowsFFmpeg.ps1"
+    Copy-WindowsFFmpegRuntime $env:FFMPEG $target -Capture
+}
 Compress-Archive "$target/*" artifacts/remote-game-win-x64-unsigned.zip -Force
 if ($Drivers) { & "$PSScriptRoot/Build-Drivers.ps1" }

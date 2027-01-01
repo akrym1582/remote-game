@@ -323,6 +323,11 @@ struct Session {
   }
 };
 #define API extern "C" __declspec(dllexport)
+API int CheckFfmpeg() {
+  return avfilter_get_by_name("ddagrab") &&
+         avcodec_find_encoder_by_name("h264_nvenc") &&
+         avcodec_find_encoder_by_name("h264_amf");
+}
 API Session *Open(int c, int h, int f, int rate, int screen) {
   try {
     auto s = std::make_unique<Session>();

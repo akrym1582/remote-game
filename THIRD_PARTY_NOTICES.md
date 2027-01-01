@@ -11,12 +11,12 @@ Remote Game 自身のコードはリポジトリ既存の MIT ライセンスで
 |RTC|Go 1.25.5、Pion WebRTC v4.2.32、rtp 1.10.6、rtcp 1.2.21|Go は BSD 系、Pion は MIT。依存する各モジュールの表示を維持|
 |Web|React / React DOM 19.3.1、Tailwind CSS 4.3.5、lucide-react 1.98.0|MIT、Lucide は ISC と原由来アイコンの MIT|
 |開発|Vite+ 1.12.0、TypeScript 5.9.3、Playwright 1.66.1|MIT、Apache-2.0 等。CLI とブラウザは配布対象外|
-|GPU|FFmpeg 8.0 shared、AMD AMF、NVIDIA NVENC|FFmpeg はビルドにより LGPL/GPL、nonfree 指定時は再配布不可。GPU ランタイム、SDK、ヘッダー、FFmpeg は別途準備|
+|GPU|FFmpeg 8.0 shared、AMD AMF、NVIDIA NVENC|FFmpeg はビルドにより LGPL/GPL、nonfree 指定時は再配布不可。GPU ドライバーは別途準備。SDK とヘッダーはビルド用|
 |Linux ネイティブ処理|X11、Xext、XDamage、XFixes、libva、EGL、OpenGL ES、libavcodec、libavutil、libswscale|X.Org・libva は MIT 系、EGL / GLES は各実装の条件に従う。実行時に OS 側の共有ライブラリを使用|
 |ビルド時のみ|@webgpu/types 0.1.74、Zig 0.14.1|BSD-3-Clause、MIT。型定義とツール本体は同梱しない|
 |ドライバー|Windows SDK / WDK 26100、KMDF、VHF|Microsoft の利用条件と署名要件を適用。WDK 本体、サンプル、証明書を同梱しない|
 
-FFmpeg は動的リンクです。一般配布時は [FFmpeg の法的注意](https://ffmpeg.org/legal.html) に沿い、実ビルドの configure 引数、ライセンス、対応ソース、改変・再リンクの条件を確認します。Linux の X11 ヘルパーは OS の libavcodec 経由で libx264 を使います。GPL 有効ビルドを使ったバイナリの提供時はその条件と対応するソースの提供義務を確認してください。Windows デスクトップ配布物には LGPL の FFmpeg DLL と構成情報を含め、対応する FFmpeg ソースを同じ Release に掲載します。差し替え可能な DLL として配布します。ホスト、Linux デスクトップでは FFmpeg を同梱しません。[AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF)、[Video Codec SDK](https://developer.nvidia.com/video-codec-sdk) と配布先の契約を確認してください。AV1、HEVC、H.264 の特許・プール・利用料の適用はコードのライセンスと別に商用利用・公開前に専門家へ確認が必要です。
+FFmpeg は動的リンクです。一般配布時は [FFmpeg の法的注意](https://ffmpeg.org/legal.html) に沿い、実ビルドの configure 引数、ライセンス、対応ソース、改変・再リンクの条件を確認します。Linux の X11 ヘルパーは OS の libavcodec 経由で libx264 を使います。GPL 有効ビルドを使ったバイナリの提供時はその条件と対応するソースの提供義務を確認してください。Windows ホストとデスクトップ配布物には LGPL の FFmpeg DLL と構成情報を含め、対応する FFmpeg ソースを同じ Release に掲載します。差し替え可能な DLL として配布します。Linux ホストと Linux デスクトップは OS の FFmpeg を使います。[AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF)、[Video Codec SDK](https://developer.nvidia.com/video-codec-sdk) と配布先の契約を確認してください。AV1、HEVC、H.264 の特許・プール・利用料の適用はコードのライセンスと別に商用利用・公開前に専門家へ確認が必要です。
 
 以下は使用パッケージのライセンス文書です。再ビルドやバージョン変更時には配布物と照らし合わせて更新してください。
 

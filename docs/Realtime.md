@@ -2,7 +2,7 @@
 
 [方式別の遅延早見表](Latency.md) で普段の反応と、遅れが大きいときの値を比較できます。
 
-Windows alpha.6 または Linux linux.6 のホストと同梱の Web または desktop.6 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
+Windows alpha.7 または Linux linux.6 のホストと同梱の Web または desktop.6 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
 
 ## まず試す設定
 
@@ -14,7 +14,7 @@ Windows alpha.6 または Linux linux.6 のホストと同梱の Web または d
 
 ## ブラウザの通信方式を自動で選ぶ
 
-alpha.6 と linux.6 のブラウザ版で「通信方式」を「自動」にすると、WebRTC の ICE が実際に到達できる経路を選びます。直接接続を優先し、ホストに TURN が設定されている場合は中継も候補にします。統計の `route` に現在の映像経路が `Direct` または `TURN` と表示されます。
+alpha.7 と linux.6 のブラウザ版で「通信方式」を「自動」にすると、WebRTC の ICE が実際に到達できる経路を選びます。直接接続を優先し、ホストに TURN が設定されている場合は中継も候補にします。統計の `route` に現在の映像経路が `Direct` または `TURN` と表示されます。
 
 ICE が失敗した場合や、映像タイムアウトまでに経路が確立しない場合は、残りの WebRTC コーデックを試さず、まず同じコーデックで WSS を試します。再接続がオンのときは、再生中の ICE 切断が約 3 秒続いて復帰しない場合も WSS に切り替えます。WSS から WebRTC を試し直すには統計画面の「WebRTC 再試行」を使います。常に同じ方式を試したい場合は「RTC」または「WSS」を明示指定してください。
 

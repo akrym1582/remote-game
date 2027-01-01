@@ -6,6 +6,8 @@ using Concentus.Enums;
 
 public sealed class Capture : IDisposable
 {
+    [DllImport("RemoteMedia")] static extern int CheckFfmpeg();
+    public static bool HasFfmpegCapture() => CheckFfmpeg() != 0;
     [DllImport("RemoteMedia")] static extern nint Open(int codec, int height, int fps, int mbps, int display);
     [DllImport("RemoteMedia")] static extern int Read(nint handle, ref byte dst, int cap, int force, int rate, out int key);
     [DllImport("RemoteMedia")] static extern void Close(nint handle);

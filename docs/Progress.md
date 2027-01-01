@@ -163,3 +163,7 @@ Linux 仮想画面で直結、ローカル TURN、ICE 経路なしでの WSS 切
 ## desktop.6 の OS 別ポータブル配布
 
 Windows x64 は .NET 10・SDL2・FFmpeg の復号用 DLL、Linux x64 は .NET 10 を同梱。両 OS の CI で展開したアーカイブを直接起動し、合成 H.264 の CPU 復号と SDL2 描画を確認してから公開する構成に更新。
+
+## Windows ホストに FFmpeg を同梱
+
+alpha.7 のホスト ZIP に FFmpeg 8 の配信用 DLL、ライセンス、ビルド情報を含める。FFmpeg ソースは同じ Release に掲載。CI は SDK を PATH から外した状態で展開済み Host.exe の ddagrab、H.264 AMF / NVENC の登録を検査。Linux は OS の FFmpeg を使用。

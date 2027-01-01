@@ -39,7 +39,7 @@ Get-ChildItem Cert:\LocalMachine\My | Select-Object Subject,Thumbprint,NotAfter
 ## 4. 通常ユーザーで起動する
 
 ```powershell
-$env:FFMPEG='C:\ffmpeg'
+# 同梱版は環境変数の指定不要。ソースからのビルドで DLL を同梱していない場合は FFMPEG を設定
 ./tools/Run-IISBackend.ps1 -Origin https://game.example.com
 ```
 
@@ -48,7 +48,7 @@ $env:FFMPEG='C:\ffmpeg'
 任意で次のコマンドを通常ユーザーで実行すると、次回の対話ログイン時にタスク スケジューラが起動します。手動起動と重複しないようにしてください。
 
 ```powershell
-./tools/Register-IISBackend.ps1 -Origin https://game.example.com -Directory ./artifacts/host -FFmpeg C:\ffmpeg
+./tools/Register-IISBackend.ps1 -Origin https://game.example.com -Directory ./artifacts/host
 ```
 
 ## 確認と戻し方

@@ -10,20 +10,19 @@
 
 Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側を「ホスト」と呼びます。Windows 配信ホストに加え、このブランチでは Linux の X11 / Wayland 配信ホストを試せます。対応範囲と準備は [Linux 配信ホスト](docs/LinuxHost.md) を参照してください。接続の全体像は [アーキテクチャ図](docs/Architecture.md) にまとめています。
 
-**[Windows 版をダウンロード（v0.1.0-alpha.6・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.6/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
+**[Windows 版をダウンロード（v0.1.0-alpha.7・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.7/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 
 > 現在は未署名のテスト版です。Windows GPU 実機での動作確認はまだ終わっていません。まず検証用 PC で試し、インターネットには一般公開しないでください。
 
-**試験版の低遅延設定**　[方式別の遅延早見表](docs/Latency.md) ・ [おすすめの設定と描画方式の選び方](docs/Realtime.md) ・ [測定手順](docs/Benchmark.md)。新しい設定は Linux ホスト linux.6 と同梱の Web または desktop.5 を組み合わせてお試しください。
+**試験版の低遅延設定**　[方式別の遅延早見表](docs/Latency.md) ・ [おすすめの設定と描画方式の選び方](docs/Realtime.md) ・ [測定手順](docs/Benchmark.md)。新しい設定は Linux ホスト linux.6 と同梱の Web または desktop.6 を組み合わせてお試しください。
 
 ## 1. ホストにアプリを用意する
 
 Windows 11 x64 と、H.264 のハードウェアエンコードに対応した NVIDIA または AMD の GPU が必要です。GPU ドライバーをインストールし、Windows にサインインしておきます。
 
-1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.6) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面は同梱されています。
-2. エクスプローラーで ZIP を右クリックし、**すべて展開** を選びます。展開先は `C:\RemoteGame` とします。`Host.exe`、`rtc.exe`、`RemoteMedia.dll`、`wwwroot` を一緒に置いてください。
+1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.7) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面と FFmpeg 8 の配信用 DLL は同梱されています。FFmpeg の別途インストールや PATH 変更は不要です。
+2. エクスプローラーで ZIP を右クリックし、**すべて展開** を選びます。展開先は `C:\RemoteGame` とします。`Host.exe`、`rtc.exe`、`RemoteMedia.dll`、FFmpeg DLL、`wwwroot` を一緒に置いてください。
 3. [Microsoft の .NET 10 ダウンロードページ](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) で **SDK 10 の Windows x64 インストーラー**を選び、インストールします。初回テスト用の HTTPS 証明書を作るために SDK を使います。アプリのビルドは不要です。
-4. [FFmpeg の Windows 向け配布先](https://ffmpeg.org/download.html#build-windows) から **8.0 系・Windows x64・shared 版**を入手します。展開したフォルダー内の `bin` を丸ごと `C:\ffmpeg\bin` に置きます。`ffmpeg.exe` のほかに `avcodec-62.dll`、`avfilter-11.dll`、`avutil-60.dll` があることを確認します。
 
 ## 2. 初回だけ、証明書とパスワードを設定する
 
@@ -44,7 +43,6 @@ dotnet dev-certs https --trust
 
 ```powershell
 cd C:\RemoteGame
-$env:Path = "C:\ffmpeg\bin;$env:Path"
 $env:Origin = "https://localhost:7443"
 $env:ASPNETCORE_URLS = $env:Origin
 .\Host.exe
@@ -74,7 +72,7 @@ $env:ASPNETCORE_URLS = $env:Origin
 
 ゲームパッドには別途署名済みドライバーが必要です。今回の配布版には含まれません。
 
-alpha.6 の Windows ホストは導入済みの ViGEmBus を自動で使用し、利用できないときは従来の HID に戻ります。[alpha.6 のゲームパッドと描画手順](docs/Controllers.md) に XInput、SDL2、仮想 Xbox、Worker と遅延の測定結果をまとめています。
+alpha.7 の Windows ホストは導入済みの ViGEmBus を自動で使用し、利用できないときは従来の HID に戻ります。[alpha.7 のゲームパッドと描画手順](docs/Controllers.md) に XInput、SDL2、仮想 Xbox、Worker と遅延の測定結果をまとめています。
 
 [困ったとき](docs/Troubleshooting.md) ・ [Azure の設定](docs/AzureSetup.md) ・ [安全に使うために](docs/Security.md) ・ [動作確認状況](docs/Progress.md)
 
