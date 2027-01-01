@@ -2,6 +2,47 @@
 
 Windows 配信ホストは対話セッションで動作します。映像取得は DXGI / D3D11、音声取得は WASAPI、キーボードとマウスは SendInput を使います。Linux は [X11 / Wayland 配信ホスト](LinuxHost.md) を検証中です。Linux 端末は対応ブラウザーから視聴・操作する側としても使えます。
 
+## Go と .NET の役割分担
+
+Windows と Linux のホストはいずれも、WebRTC 接続時にだけ Go の子プロセスを起動します。下図の矢印は主なデータの向きを示します。
+
+```mermaid
+flowchart LR
+    subgraph HostMachine["配信 PC · Windows / Linux"]
+        Capture["映像・音声の取得とエンコード<br/>DXGI / X11 / Wayland など"]
+        Host[".NET 10 ホスト<br/>認証・セッション管理・配信制御・入力適用"]
+        Sender["Go · Pion WebRTC<br/>rtc / rtc.exe"]
+        Capture -->|"圧縮映像・Opus"| Host
+        Host -->|"標準入力 · SDP オファーと圧縮メディア"| Sender
+        Sender -->|"標準出力 · SDP アンサーと受信状況・パッド入力"| Host
+    end
+
+    Browser["ブラウザ<br/>WebRTC 標準 API または WebCodecs"]
+
+    subgraph DesktopMachine["操作 PC · デスクトップ版"]
+        Receiver["Go · Pion WebRTC<br/>receiver / receiver.exe"]
+        Desktop[".NET 10 デスクトップ<br/>接続・入力・復号と再生の制御"]
+        Receiver -->|"標準出力 · SDP オファーと圧縮メディア"| Desktop
+        Desktop -->|"標準入力 · 接続設定と SDP アンサー"| Receiver
+    end
+
+    Host <-->|"HTTPS / WSS · 認証・接続交渉・入力、WSS 時のメディア"| Browser
+    Host <-->|"HTTPS / WSS · 認証・接続交渉・入力、WSS 時のメディア"| Desktop
+    Sender -->|"WebRTC · 映像と音声"| Browser
+    Sender -->|"WebRTC · 映像と音声"| Receiver
+    Browser -.->|"WebRTC DataChannel · ゲームパッド"| Sender
+```
+
+|担当|処理する内容|
+|---|---|
+|[.NET ホスト](../src/Host/StreamRun.cs)|認証済みセッションの管理、取得・エンコードの制御、入力の検証と OS への適用。WSS モードでは映像と音声も送信|
+|[Go 送信側](../src/Rtc/main.go)|ICE による接続確立、圧縮メディアの RTP 送信、損失やキーフレーム要求の通知、ブラウザのゲームパッド入力の中継|
+|[Go 受信側](../src/Rtc/cmd/receiver/main.go)|デスクトップの `--rtc` モードで RTP を受信し、復号前の H.264 と Opus を .NET に渡す|
+|[.NET デスクトップ](../src/Desktop/Program.cs)|ホストへの認証と接続交渉、WSS での入力送信、FFmpeg と SDL2 などを用いた復号・表示・再生の制御|
+|[ブラウザ](../src/Web/stream.ts)|WebRTC はブラウザ標準 API で再生。WSS は WebCodecs と描画処理を使用。ゲームパッドは DataChannel が開いていればそちらを使用し、接続前などは WSS で送信|
+
+WebRTC の映像・音声は直接接続または TURN 経由です。ログインや SDP の交換は .NET ホストとの HTTPS / WSS を通ります。ブラウザの DataChannel で受けたゲームパッド入力も、最終的には .NET ホストが検証して OS に適用します。WSS モードでは Go の子プロセスは起動しません。配布物にはビルド済みのため、実行時に Go のインストールは不要です。
+
 ## Linux X11 / Wayland ホスト（検証版）
 
 ```mermaid

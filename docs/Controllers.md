@@ -1,6 +1,6 @@
 # ゲームパッドと低遅延描画を試す
 
-クライアントは desktop.5 または linux.5 同梱の Web を使います。Windows ホストは alpha.4 から ViGEmBus を自動選択します。
+クライアントは desktop.5 または linux.6 同梱の Web を使います。Windows ホストは alpha.4 から ViGEmBus を自動選択します。
 
 ## 操作する PC
 

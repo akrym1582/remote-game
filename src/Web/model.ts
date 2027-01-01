@@ -76,6 +76,27 @@ export function candidates(s: Settings) {
         })),
     );
 }
+// Read the active ICE pair from the transport. Older browsers may only
+// report a single nominated, successful pair.
+export function selectedIceRoute(report: RTCStatsReport) {
+  let selected: string | undefined;
+  let videoTransport: string | undefined;
+  const nominated: string[] = [];
+  report.forEach((entry) => {
+    if (entry.type === "inbound-rtp" && entry.kind === "video") videoTransport = entry.transportId;
+    if (entry.type === "transport" && entry.selectedCandidatePairId)
+      selected = entry.selectedCandidatePairId;
+    if (entry.type === "candidate-pair" && entry.nominated && entry.state === "succeeded")
+      nominated.push(entry.id);
+  });
+  const videoPair = videoTransport && report.get(videoTransport)?.selectedCandidatePairId;
+  const pair = report.get(videoPair || selected || (nominated.length === 1 ? nominated[0] : ""));
+  if (!pair) return undefined;
+  const local = report.get(pair.localCandidateId)?.candidateType;
+  const remote = report.get(pair.remoteCandidateId)?.candidateType;
+  if (local === "relay" || remote === "relay") return "TURN";
+  if (local && remote) return "Direct";
+}
 export function packet(buf: ArrayBuffer, g: number, type: number) {
   const h = new DataView(buf);
   if (

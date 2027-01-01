@@ -212,6 +212,7 @@ for (const codec of ["AV1", "H264", "H265"])
         await page.getByTitle("統計").click();
 
         await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/, { timeout: 12000 });
+        if (rtc) await expect(page.locator("pre")).toContainText(/"route": "(Direct|TURN)"/);
         if (overload) await expect(page.locator("pre")).toContainText(/"decoderResets": [1-9]/);
         // A keyboard-only session no longer sends periodic idle pad packets.
         // Verify an actual pressed button through the selected transport.
@@ -266,7 +267,7 @@ for (const codec of ["AV1", "H264", "H265"])
       }
     });
   }
-test("RTC no media falls back to WSS once with the same codec", async ({ page }) => {
+test("RTC without an ICE route skips remaining RTC codecs and tries WSS", async ({ page }) => {
   const history: string[] = [];
   await page.route("**/api/login", (route) => route.fulfill({ json: { ice: [] } }));
   await page.route("**/api/start", (route) => {
@@ -300,7 +301,7 @@ test("RTC no media falls back to WSS once with the same codec", async ({ page })
   await page.evaluate(() =>
     localStorage.setItem(
       "rg.1.settings",
-      JSON.stringify({ codec: "AV1", timeout: 5, audio: false }),
+      JSON.stringify({ codec: "自動", timeout: 5, audio: false }),
     ),
   );
   await page.reload();

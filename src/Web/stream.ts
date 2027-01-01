@@ -1,8 +1,9 @@
 import playerSource from "./player.js?raw";
 import { Samples, VideoPath } from "./video";
-import { packet, wssRenderer, type Settings } from "./model";
+import { packet, selectedIceRoute, wssRenderer, type Settings } from "./model";
 import { renderer } from "./render";
 import { controls } from "./input";
+export class IceUnavailable extends Error {}
 export class WorkerLost extends Error {}
 export class Denied extends Error {}
 export async function post(path: string, body: unknown = {}, signal?: AbortSignal) {
@@ -78,6 +79,7 @@ export class Stream {
   private timer = 0;
   private frames = 0;
   private firstFrame = 0;
+  private disconnectedAt?: number;
   get stablePlayback() {
     return this.frames > 1 && this.last - this.firstFrame >= 5000;
   }
@@ -276,7 +278,7 @@ export class Stream {
       // Hints are optional and the browser retains final control of playout.
     }
   }
-  private async rtc(ice: RTCIceServer[]) {
+  private async rtc(ice: RTCIceServer[], autoTransport: boolean) {
     const pc = (this.pc = new RTCPeerConnection({ iceServers: ice }));
     const t = pc.addTransceiver("video", { direction: "recvonly" });
     const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs.filter(
@@ -311,9 +313,16 @@ export class Stream {
       v.requestVideoFrameCallback(frame);
     };
     v.requestVideoFrameCallback(frame);
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed") this.error("ICE 失敗");
+    const connectionChanged = () => {
+      if (this.ac.signal.aborted) return;
+      if (pc.iceConnectionState === "failed")
+        this.fail(new IceUnavailable("WebRTC の通信経路が確立できません"));
+      else if (pc.connectionState === "failed") this.error("WebRTC 接続失敗");
+      if (autoTransport && pc.iceConnectionState === "disconnected")
+        this.disconnectedAt ??= performance.now();
+      else this.disconnectedAt = undefined;
     };
+    pc.onconnectionstatechange = pc.oniceconnectionstatechange = connectionChanged;
     await pc.setLocalDescription(await pc.createOffer());
     if (pc.iceGatheringState !== "complete")
       await new Promise<void>((resolve) => {
@@ -400,10 +409,10 @@ export class Stream {
     );
     this.path.push(data, generation);
   }
-  async start(ice: RTCIceServer[], ctx?: AudioContext, wayland = false) {
+  async start(ice: RTCIceServer[], ctx?: AudioContext, wayland = false, autoTransport = false) {
     const s = this.s;
     if (s.mode === "WSS" && !("VideoDecoder" in window)) throw Error("WebCodecs 非対応");
-    const offer = s.mode === "RTC" ? await this.rtc(ice) : null;
+    const offer = s.mode === "RTC" ? await this.rtc(ice, autoTransport) : null;
     if (this.ac.signal.aborted) return;
     if (s.mode === "WSS") {
       this.display(s.renderer);
@@ -491,6 +500,10 @@ export class Stream {
     const rtcDecode = new Samples();
     this.last = performance.now();
     this.timer = window.setInterval(async () => {
+      if (this.disconnectedAt !== undefined && performance.now() - this.disconnectedAt >= 3000) {
+        this.fail(new IceUnavailable("WebRTC の通信経路が切断されました"));
+        return;
+      }
       if (this.lastPong && performance.now() - this.lastPong > 5500) {
         this.error("制御接続が応答しません");
         return;
@@ -499,19 +512,23 @@ export class Stream {
         performance.now() - this.last >
         (wayland && !this.frames ? Math.max(60, s.timeout) : s.timeout) * 1000
       ) {
-        this.error("映像タイムアウト");
+        const ice = this.pc?.iceConnectionState;
+        if (autoTransport && this.pc && ice !== "connected" && ice !== "completed")
+          this.fail(new IceUnavailable("WebRTC の通信経路が応答しません"));
+        else this.error("映像タイムアウト");
         return;
       }
       if (this.pc) {
-        const report = await this.pc.getStats();
+        const report = await this.pc.getStats().catch(() => undefined);
         if (this.ac.signal.aborted) return;
         this.info.ice = this.pc.iceConnectionState;
         this.info.state = this.pc.connectionState;
         this.info.signaling = this.pc.signalingState;
         this.info.candidates = this.pc.localDescription?.sdp.match(/a=candidate:/g)?.length ?? 0;
         this.info.remote = this.pc.remoteDescription?.sdp.match(/a=candidate:/g)?.length ?? 0;
-        this.bytes = 0;
-        report.forEach((r) => {
+        if (report) this.bytes = 0;
+        this.info.route = (report && selectedIceRoute(report)) ?? "N/A";
+        report?.forEach((r) => {
           if (r.type === "inbound-rtp") {
             this.bytes += r.bytesReceived;
             if (r.kind === "video") {
@@ -547,12 +564,6 @@ export class Stream {
               this.info.profile = report.get(r.codecId)?.mimeType ?? "N/A";
             }
           }
-          if (r.type === "candidate-pair" && r.nominated)
-            this.info.route = [r.localCandidateId, r.remoteCandidateId].some(
-              (id) => report.get(id)?.candidateType === "relay",
-            )
-              ? "TURN"
-              : "Direct";
         });
       }
       this.worker?.postMessage({ sample: true });
