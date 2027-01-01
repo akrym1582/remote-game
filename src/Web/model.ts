@@ -9,6 +9,7 @@ export const defaults = {
   codec: "自動",
   renderer: "自動",
   auto: true,
+  adaptiveResolution: true,
   audio: true,
   display: 0,
   volume: 75,
@@ -25,10 +26,16 @@ export const defaults = {
   mapping: "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15",
 };
 export type Settings = typeof defaults;
+export function wssRenderer(choice: string, stable: boolean) {
+  if (!stable && choice === "自動") return "Worker";
+  if (stable && (choice === "WebGPU" || choice === "Worker")) return "Canvas2D";
+  if (choice === "負荷に応じて切替") return "Canvas2D";
+  return choice;
+}
 export function valid(s: Settings) {
   return (
-    [720, 1080].includes(s.height) &&
-    [30, 60].includes(s.fps) &&
+    [540, 720, 1080].includes(s.height) &&
+    [30, 60, 90, 120].includes(s.fps) &&
     s.min >= 2 &&
     s.min <= s.target &&
     s.target <= s.max &&

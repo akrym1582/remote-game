@@ -57,6 +57,7 @@ TestResult.xml
 nunit-*.xml
 
 node_modules/
+__pycache__/
 dist/
 *.pfx
 *.exe

@@ -1,0 +1,25 @@
+name: Prepare desktop video plugins
+description: Install Linux development headers and the Windows FFmpeg 8 cross toolchain
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: FFmpeg/FFmpeg
+        ref: 140fd653aed8cad774f991ba083e2d01e86420c7
+        path: ffmpeg-8.0
+        persist-credentials: false
+        sparse-checkout: |
+          libavutil
+          libavcodec
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libavcodec-dev libavutil-dev libx11-dev libva-dev libegl-dev libgles-dev
+        printf '#define AV_HAVE_BIGENDIAN 0\n#define AV_HAVE_FAST_UNALIGNED 1\n' > ffmpeg-8.0/libavutil/avconfig.h
+        python3 -m venv "$RUNNER_TEMP/rg-zig"
+        python="$RUNNER_TEMP/rg-zig/bin/python"
+        "$python" -m pip install ziglang==0.14.1
+        "$python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)' >> "$GITHUB_PATH"
+        echo "FFMPEG_INCLUDE=$GITHUB_WORKSPACE/ffmpeg-8.0" >> "$GITHUB_ENV"
+        echo 'RG_REQUIRE_NATIVE=1' >> "$GITHUB_ENV"

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
@@ -8,14 +9,22 @@ using static Native;
 
 if (args.Length == 0 || !Uri.TryCreate(args[0], UriKind.Absolute, out var host) ||
     host.Scheme != "https" || host.UserInfo != "" || host.PathAndQuery != "/" || host.Fragment != "" ||
+    args.Count(a => a is "--60fps" or "--90fps" or "--120fps") > 1 ||
+    args.Count(a => a is "--av1" or "--hevc") > 1 ||
+    (args.Contains("--rtc") && (args.Contains("--av1") || args.Contains("--hevc"))) ||
     (args.Contains("--pad") && args.Contains("--xinput")) ||
-    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps" or "--rtc" or "--gpu" or "--pad" or "--xinput")))
+    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps" or "--rtc" or "--gpu" or "--pad" or "--xinput"
+        or "--90fps" or "--120fps" or "--vsync" or "--auto" or "--stats" or "--av1" or "--hevc")))
 {
-    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps] [--rtc] [--gpu] [--pad | --xinput]");
+    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps | --90fps | --120fps] [--rtc | --av1 | --hevc] [--gpu] [--vsync] [--auto] [--stats] [--pad | --xinput]");
     return 2;
 }
 int height = args.Contains("--1080p") ? 1080 : 720, width = height * 16 / 9;
-int fps = args.Contains("--60fps") ? 60 : 30;
+int fps = args.Contains("--120fps") ? 120 : args.Contains("--90fps") ? 90 : args.Contains("--60fps") ? 60 : 30;
+string codec = args.Contains("--av1") ? "AV1" : args.Contains("--hevc") ? "H265" : "H264";
+bool adaptive = args.Contains("--auto"), stats = args.Contains("--stats");
+var decodeTime = new Timings();
+var drawTime = new Timings();
 var origin = host.GetLeftPart(UriPartial.Authority);
 var cookies = new CookieContainer();
 using var http = new HttpClient(new HttpClientHandler { CookieContainer = cookies, AllowAutoRedirect = false })
@@ -27,15 +36,17 @@ using var control = new ClientWebSocket();
 using var video = new ClientWebSocket();
 using var audio = new ClientWebSocket();
 bool loggedIn = false, armed = false;
-using var player = new Player(width, height);
+using var player = new Player(width, height, codec, args.Contains("--vsync"));
+ControlWriter? writer = null;
 try
 {
     var login = Post("login", new { password = Password() });
     loggedIn = true;
     bool sound = !args.Contains("--mute") && (!login.TryGetProperty("linuxHost", out var linux)
         || !linux.GetBoolean() || login.GetProperty("linuxAudio").GetBoolean());
+    if (codec != "H264" && login.TryGetProperty("linuxHost", out var isLinux) && isLinux.GetBoolean())
+        throw new InvalidOperationException("Linux host requires H.264");
     player.Start(sound, args.Contains("--gpu"));
-    using var controller = args.Contains("--pad") || args.Contains("--xinput") ? new Controller(args.Contains("--xinput")) : null;
     using var rtc = args.Contains("--rtc") ? new Receiver() : null;
     byte[]? offer = null;
     if (rtc != null)
@@ -43,19 +54,23 @@ try
         rtc.Write(new { ice = login.GetProperty("ice"), audio = sound });
         offer = rtc.Offer(stop.Token).GetAwaiter().GetResult();
     }
-    var start = Post("start", new { mode = rtc == null ? "WSS" : "RTC", codec = "H264", height, fps, min = 2,
-        target = 4, max = 6, auto = false, audio = sound, display = 0 });
+    var start = Post("start", new { mode = rtc == null ? "WSS" : "RTC", codec, height, fps, min = 2,
+        target = adaptive ? (height == 1080 ? 12 : 6) : 4, max = adaptive ? 30 : 6, auto = adaptive,
+        adaptiveResolution = adaptive, shortAudio = true, audio = sound, display = 0 });
     int generation = start.GetProperty("generation").GetInt32();
     var tickets = start.GetProperty("tickets");
     Task Connect(ClientWebSocket socket, string role) => Open(socket, role, tickets.GetProperty(role).GetString()!);
     if (offer != null)
     {
         Connect(control, "control").GetAwaiter().GetResult();
-        Send(offer, WebSocketMessageType.Text);
+        control.SendAsync(offer, WebSocketMessageType.Text, true, stop.Token).GetAwaiter().GetResult();
     }
     else Task.WhenAll(Connect(control, "control"), Connect(video, "video"),
         sound ? Connect(audio, "audio") : Task.CompletedTask).GetAwaiter().GetResult();
 
+    writer = new ControlWriter(control);
+    using var controller = args.Contains("--pad") || args.Contains("--xinput")
+        ? new PadSampler(args.Contains("--xinput"), writer) : null;
     var picture = new byte[4194304 + 28];
     var spare = new byte[picture.Length];
     var samples = new byte[4096 + 28];
@@ -75,6 +90,11 @@ try
     var nextAudio = sound && rtc == null ? Receive(audio, samples) : null;
     var nextMessage = Receive(control, messages);
     long ping = 0, heartbeat = 0, lastFrame = Environment.TickCount64;
+    int queue = 0, rtt = 0, skipped = 0;
+    int presented = 0, totalPresented = 0;
+    long firstPresent = 0;
+    long statsStart = Environment.TickCount64;
+    long keyRequest = 0;
     Event? motion = null;
     long nextMotion = 0;
     bool ready = false, shown = false, quit = false;
@@ -84,6 +104,20 @@ try
         if (nextMessage.IsCompleted)
         {
             var msg = JsonSerializer.Deserialize<JsonElement>(messages.AsSpan(0, nextMessage.GetAwaiter().GetResult()));
+            if (msg.TryGetProperty("pong", out var pong))
+            {
+                rtt = (int)Math.Clamp(now - pong.GetInt64(), 0, 60_000);
+                if (stats && msg.TryGetProperty("hostMs", out var hostMs))
+                {
+                    double renderFPS = Math.Round(1000d * presented / Math.Max(1, now - statsStart), 1);
+                    double meanRenderFPS = totalPresented > 1 ?
+                        Math.Round(1000d * (totalPresented - 1) / Math.Max(1, lastFrame - firstPresent), 1) : 0;
+                    Console.Error.WriteLine(JsonSerializer.Serialize(new { hostMs, rtt, renderFPS, meanRenderFPS, backend = player.Backend,
+                        decodeMs = decodeTime.Snapshot(), drawMs = drawTime.Snapshot(), skipped, audioQueueMs = player.AudioQueueMs }));
+                    statsStart = now;
+                    presented = 0;
+                }
+            }
             if (msg.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
             if (msg.TryGetProperty("answer", out var answer)) rtc?.Write(answer);
             if (armed && msg.TryGetProperty("rumble", out var vibration)) controller?.Rumble(vibration.GetUInt16());
@@ -100,7 +134,9 @@ try
         if (now - lastFrame > (shown ? 12000 : 60000)) throw new TimeoutException("Video timeout");
         if (now >= ping)
         {
-            Send(JsonSerializer.SerializeToUtf8Bytes(new { ping = now, rtt = 0, loss = 0, queue = 0 }), WebSocketMessageType.Text);
+            int decode = (int)Math.Round(decodeTime.Snapshot()?.P50 ?? 0);
+            Send(JsonSerializer.SerializeToUtf8Bytes(new { ping = now, rtt, loss = 0, queue, decode }), WebSocketMessageType.Text);
+            queue = 0;
             ping = now + 1000;
         }
         while (SDL_PollEvent(out var e) != 0)
@@ -108,8 +144,8 @@ try
             if (e.type == 0x100) { quit = true; break; }
             if (e.type == 0x200 && e.windowEvent == 13 || e.type == 0x300 && e.scan == 41)
             {
+                controller?.Arm(false);
                 if (armed) Send([1, 0]);
-                controller?.Release();
                 motion = null;
                 armed = false;
                 player.SetArmed(false);
@@ -122,6 +158,7 @@ try
                 armed = true;
                 player.SetArmed(true);
                 Send([1, 1]);
+                controller?.Arm(true);
                 heartbeat = now + 100;
             }
             if (!armed) continue;
@@ -143,11 +180,12 @@ try
             motion = null;
             nextMotion = now + 4;
         }
-        if (armed && controller?.Poll(now) is byte[] report) Send(report);
+        controller?.Pump(now);
         if (armed && now >= heartbeat) { Send([1, 1]); heartbeat = now + 100; }
         // Preserve H.264 references but avoid presenting stale frames. Bound catch-up
         // so a busy stream cannot starve keyboard, mouse or audio processing.
         bool present = false;
+        int pictures = 0;
         for (int i = 0; i < 4 && nextVideo.IsCompleted; i++)
         {
             int size = nextVideo.GetAwaiter().GetResult();
@@ -155,14 +193,36 @@ try
             int length = Payload(picture, size, isAudio ? (byte)2 : (byte)1, generation);
             nextVideo = Media(spare);
             if (isAudio) player.Audio(picture, length);
-            else present |= player.Decode(picture, length);
+            else
+            {
+                long startDecode = Stopwatch.GetTimestamp();
+                bool key = picture[2] != 0 || (rtc != null && player.NeedKey && HasIdr(picture.AsSpan(28, length)));
+                bool available = player.Decode(picture, length, key);
+                decodeTime.Record(Stopwatch.GetElapsedTime(startDecode).TotalMilliseconds);
+                if (present && available) skipped++;
+                present |= available;
+                // The WebRTC pipe also carries audio. Audio must not count as
+                // pending video and accidentally lower the selected resolution.
+                queue = Math.Max(queue, pictures++);
+            }
             (picture, spare) = (spare, picture);
         }
         if (present)
         {
-            player.Present();
-            shown = true;
-            lastFrame = now;
+            long startDraw = Stopwatch.GetTimestamp();
+            if (player.Present())
+            {
+                presented++;
+                shown = true;
+                lastFrame = Environment.TickCount64;
+                if (++totalPresented == 1) firstPresent = lastFrame;
+            }
+            drawTime.Record(Stopwatch.GetElapsedTime(startDraw).TotalMilliseconds);
+        }
+        if (player.NeedKey && now >= keyRequest)
+        {
+            Send("{\"key\":true}"u8.ToArray(), WebSocketMessageType.Text);
+            keyRequest = now + 250;
         }
         if (!nextVideo.IsCompleted && !nextMessage.IsCompleted && nextAudio?.IsCompleted != true)
             arrival.WaitOne(1);
@@ -179,6 +239,7 @@ finally
 {
     if (armed && control.State == WebSocketState.Open)
         try { Send([1, 0]); } catch (Exception) { }
+    writer?.Dispose();
     stop.Cancel();
     control.Abort();
     audio.Abort();
@@ -223,16 +284,20 @@ async Task<int> Receive(ClientWebSocket socket, byte[] data)
 
 void Move(Event e)
 {
+    player.LogicalPosition(ref e);
     var move = new byte[] { 1, 6, 0, 0, 0, 0, 0 };
     BinaryPrimitives.WriteUInt16LittleEndian(move.AsSpan(3), Position(e.x, width));
     BinaryPrimitives.WriteUInt16LittleEndian(move.AsSpan(5), Position(e.y, height));
     Send(move);
 }
 
-void Send(byte[] packet, WebSocketMessageType type = WebSocketMessageType.Binary)
+void Send(byte[] packet, WebSocketMessageType type = WebSocketMessageType.Binary) => writer!.Send(packet, type);
+
+static bool HasIdr(ReadOnlySpan<byte> data)
 {
-    using var timeout = new CancellationTokenSource(1000);
-    control.SendAsync(packet, type, true, timeout.Token).GetAwaiter().GetResult();
+    for (int i = 3; i < data.Length; ++i)
+        if ((data[i] & 31) == 5 && data[i - 1] == 1 && data[i - 2] == 0 && data[i - 3] == 0) return true;
+    return false;
 }
 
 static int Payload(byte[] data, int size, byte kind, int generation)

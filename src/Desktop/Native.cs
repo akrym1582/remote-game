@@ -9,6 +9,13 @@ static class Native
             throw new PlatformNotSupportedException("x64 required");
         NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, assembly, search) =>
         {
+            if (name == "RemoteVideo")
+            {
+                // Only load the optional plugin built for this FFmpeg major.
+                string module = OperatingSystem.IsWindows() ? $"RemoteVideo-{majorVersion}.dll" :
+                    $"libRemoteVideo-{majorVersion}.so";
+                return NativeLibrary.Load(Path.Combine(AppContext.BaseDirectory, module));
+            }
             if (name == "avcodec") return Codec;
             if (name == "avutil") return Util;
             if (name == SDL)
@@ -24,6 +31,7 @@ static class Native
             if (!NativeLibrary.TryLoad(Library("avcodec", major), typeof(Native).Assembly, null, out var codec))
                 continue;
             var util = NativeLibrary.Load(Library("avutil", major - 2), typeof(Native).Assembly, null);
+            majorVersion = major;
             Codec = codec;
             Util = util;
             return;
@@ -31,6 +39,46 @@ static class Native
         throw new DllNotFoundException("Install FFmpeg 6, 7 or 8 shared libraries.");
     }
     static nint Codec, Util;
+    static int majorVersion;
+
+    [StructLayout(LayoutKind.Explicit, Size = 128)]
+    struct SysWMInfo
+    {
+        [FieldOffset(0)] public SdlVersion Version;
+        [FieldOffset(4)] public int Subsystem;
+        [FieldOffset(8)] public nint DisplayOrHwnd;
+        [FieldOffset(16)] public nint Window;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct SdlVersion { public byte Major, Minor, Patch; }
+    [DllImport(SDL)] static extern void SDL_GetVersion(out SdlVersion version);
+    [DllImport(SDL)] static extern int SDL_GetWindowWMInfo(nint window, ref SysWMInfo info);
+    [DllImport(SDL)] public static extern void SDL_GetWindowSize(nint window, out int w, out int h);
+    [DllImport("RemoteVideo")] static extern nint VideoOpen(nint display, nint window, int w, int h, int kind, int sync);
+    [DllImport("RemoteVideo")] public static extern int VideoPush(nint player, ref byte src, int length);
+    [DllImport("RemoteVideo")] public static extern int VideoShow(nint player);
+    [DllImport("RemoteVideo")] public static extern void VideoClose(nint player);
+
+    public static nint TryDirect(nint window, int width, int height, string codec, bool sync)
+    {
+        try
+        {
+            var info = new SysWMInfo();
+            SDL_GetVersion(out info.Version);
+            if (SDL_GetWindowWMInfo(window, ref info) == 0) return 0;
+            int kind = codec == "AV1" ? 0 : codec == "H265" ? 1 : 2;
+            return info.Subsystem switch
+            {
+                1 when OperatingSystem.IsWindows() => VideoOpen(0, info.DisplayOrHwnd, width, height, kind, sync ? 1 : 0),
+                2 when OperatingSystem.IsLinux() => VideoOpen(info.DisplayOrHwnd, info.Window, width, height, kind, sync ? 1 : 0),
+                _ => 0
+            };
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            return 0;
+        }
+    }
 
     [DllImport("avcodec")] public static extern nint avcodec_find_decoder_by_name(string name);
     [DllImport("avcodec")] public static extern nint avcodec_alloc_context3(nint codec);

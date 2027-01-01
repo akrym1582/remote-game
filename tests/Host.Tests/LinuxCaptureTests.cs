@@ -38,6 +38,52 @@ public class LinuxCaptureTests
     }
 
     [Theory]
+    [InlineData(4)]
+    [InlineData(2)]
+    public async Task DroppingFramesDoesNotReuseTheOutstandingSendSlot(int lengthSize)
+    {
+        string n = "02".PadLeft(2 * lengthSize, '0');
+        using var source = StreamWith(lengthSize, $"1701000000{n}6500",
+            $"2701000000{n}4101", $"2701000000{n}4102", $"1701000000{n}6503");
+        var (inFlight, _) = await source.Next(default);
+        var saved = inFlight.ToArray();
+        for (int i = 1; i <= 3; i++)
+        {
+            var (frame, key) = await source.Next(default);
+            Assert.Equal((byte)i, frame.Span[^1]);
+            Assert.Equal(i == 3, key);
+            Assert.Equal(saved, inFlight.ToArray());
+            if (!key) source.SwapSlots();
+        }
+    }
+
+    [Theory]
+    [InlineData("auto", "libx264")]
+    [InlineData("x264", "libx264")]
+    [InlineData("nvenc", "h264_nvenc")]
+    [InlineData("vaapi", "h264_vaapi")]
+    public void LowDelayEncoders(string encoder, string expected)
+    {
+        var settings = new Settings("H264", "RTC", 720, 120, 2, 6, 8, true, false, 0);
+        var args = LinuxCapture.VideoArguments(settings, 1920, 1080, ":0", encoder);
+        string Option(string name) => args[Array.IndexOf(args, name) + 1];
+        Assert.Equal(expected, Option("-c:v"));
+        Assert.Equal("0", Option("-bf"));
+        Assert.Equal("120", Option("-framerate"));
+        Assert.Equal("60", Option("-g"));
+        Assert.Equal("1", Option("-thread_queue_size"));
+        Assert.Equal("passthrough", Option("-fps_mode"));
+        if (encoder == "vaapi")
+        {
+            Assert.Equal("/dev/dri/renderD128", Option("-vaapi_device"));
+            Assert.True(Array.IndexOf(args, "-vaapi_device") < Array.IndexOf(args, "-i"));
+            Assert.Equal("1", Option("-async_depth"));
+        }
+        if (encoder == "nvenc") Assert.Equal("0", Option("-delay"));
+        Assert.Throws<ArgumentException>(() => LinuxCapture.VideoArguments(settings, 1, 1, ":0", "other"));
+    }
+
+    [Theory]
     [InlineData("000000")]
     [InlineData("00000000")]
     [InlineData("FFFFFFFF")]

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import ssl
+import struct
 import subprocess
 import tempfile
 import time
@@ -74,6 +75,73 @@ async def check(ctx, post, event_log):
     print("X11 H.264, PulseAudio Opus tone, keyboard, mouse and timeout release passed")
 
 
+async def adaptive(ctx, post):
+    login, session = post("login", {"password": password}, 200)
+    assert 540 in login["heights"] and {90, 120}.issubset(login["fps"])
+    settings = dict(mode="WSS", codec="H264", height=720, fps=60, min=2,
+                    target=4, max=6, auto=True, audio=True, display=0,
+                    shortAudio=True, adaptiveResolution=True)
+    stream, _ = post("start", settings, 200, session)
+
+    def socket(role):
+        return connect(f"wss://localhost:17443/api/ws/{role}", ssl=ctx,
+                       origin=ORIGIN, additional_headers={"Cookie": session}, proxy=None)
+
+    async with socket("control") as control, socket("video") as video, socket("audio") as audio:
+        for role, ws in [("control", control), ("video", video), ("audio", audio)]:
+            await ws.send(stream["tickets"][role])
+        assert json.loads(await control.recv())["ready"]
+        opus = c.CDLL("libopus.so.0")
+        opus.opus_decoder_create.restype = c.c_void_p
+        opus.opus_decode.argtypes = [c.c_void_p, c.c_char_p, c.c_int, c.POINTER(c.c_short), c.c_int, c.c_int]
+        opus.opus_decoder_destroy.argtypes = [c.c_void_p]
+        decoder = opus.opus_decoder_create(48000, 2, None)
+        assert decoder
+        try:
+            for _ in range(5):
+                packet = await audio.recv()
+                assert packet[:2] == bytes([1, 2]) and struct.unpack_from("<i", packet, 20)[0] == 10000
+                payload = packet[28:]
+                assert opus.opus_decode(decoder, payload, len(payload), (c.c_short * 960)(), 480, 0) == 480
+        finally:
+            opus.opus_decoder_destroy(decoder)
+
+        async def dimensions():
+            while True:
+                packet = await video.recv()
+                assert packet[:2] == bytes([1, 1]) and struct.unpack_from("<i", packet, 20)[0] == 16666
+                if packet[2] == 1:
+                    return subprocess.check_output(
+                        ["ffprobe", "-v", "error", "-f", "h264", "-show_entries", "stream=width,height",
+                         "-of", "csv=p=0", "pipe:0"], input=packet[28:]).strip()
+
+        assert await dimensions() == b"1280,720"
+        for step in range(3):
+            await control.send(json.dumps(dict(ping=step, rtt=10, queue=4, loss=5, jitter=35)))
+            response = json.loads(await control.recv())
+            assert response["pong"] == step
+            assert response["height"] == (540 if step == 2 else 720)
+            if step < 2:
+                await asyncio.sleep(0.6)
+        assert response["mbps"] == 2
+        metrics = response["hostMs"]
+        native = "XDamage" in response["gpu"]
+        if os.getenv("RG_REQUIRE_NATIVE") == "1":
+            assert native
+        for stage in ("grab", "encode", "read", "send") if native else ("read", "send"):
+            stats = metrics[stage]
+            assert 0 < stats["Count"] <= 240 and 0 <= stats["P50"] <= stats["P95"] <= stats["P99"]
+        size = await dimensions()
+        while size == b"1280,720":
+            size = await dimensions()
+        assert size == b"960,540"
+        # Verify a second IDR after the size change and a client key request.
+        await control.send('{"key":true}')
+        assert await dimensions() == b"960,540"
+        post("logout", {}, 200, session)
+    print("10 ms Opus, stage percentiles and sustained congestion 720p60 -> 540p60 passed")
+
+
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
@@ -113,8 +181,9 @@ with tempfile.TemporaryDirectory() as temp:
                                            "-f", "pulse", "rg_test"]))
             time.sleep(2)
             asyncio.run(asyncio.wait_for(check(ctx, post, event_log), 35))
+            asyncio.run(asyncio.wait_for(adaptive(ctx, post), 25))
             if os.environ.get("RG_TEST_HOST"):
-                subprocess.run(["node", "tests/linux_rtc.cjs"], input=password.encode(), check=True, timeout=95)
+                subprocess.run(["node", "tests/linux_rtc.cjs"], input=password.encode(), check=True, timeout=135)
         finally:
             for proc in procs:
                 if proc.poll() is None:

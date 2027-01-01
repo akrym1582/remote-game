@@ -18,6 +18,7 @@ jobs:
         with:
           go-version-file: src/Rtc/go.mod
           cache-dependency-path: src/Rtc/go.sum
+      - uses: ./.github/actions/desktop-native
       - run: |
           dotnet restore --locked-mode
           dotnet test --no-restore
@@ -26,6 +27,9 @@ jobs:
           test -s RemoteGame.Desktop.dll
           test -s LICENSE-Concentus.txt
           test -s Desktop.md
+          test -s Realtime.md
+          test -s RemoteVideo-62.dll
+          test -s libRemoteVideo-60.so
           zip -qr ../remote-game-desktop.zip .
           cd ..
           unzip -t remote-game-desktop.zip
@@ -58,4 +62,4 @@ jobs:
             --title "Remote Game $TAG | .NET 10 デスクトップクライアント" \
             --notes "Assets の **remote-game-desktop.zip** を展開し、Desktop.md を開いてください。[起動手順・遅延測定](https://github.com/$GH_REPO/blob/$TAG/docs/Desktop.md)
 
-          操作端末用の試験版です。WebRTC と NVIDIA NVDEC はオプションです。別途ホスト、.NET 10 Runtime x64、SDL2、FFmpeg 6〜8 shared が必要です。WSS/H.264、Opus、キーボード・マウスに対応。Linux 仮想環境で確認済み。Windows 実機は未検証です。"
+          操作端末用の試験版です。ホスト、.NET 10 Runtime x64、SDL2、FFmpeg 6〜8 shared が必要です。既定は WSS と CPU 復号です。WebRTC、90 / 120 fps、GPU 直接表示と XInput は Realtime.md を参照してください。Linux 仮想環境で CPU 再生を確認しました。実 GPU と Windows 実機は未検証です。"

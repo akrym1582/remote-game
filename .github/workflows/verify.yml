@@ -28,7 +28,12 @@ jobs:
       - run: dotnet build --no-restore
       - run: dotnet test --no-build
       - if: runner.os == 'Linux'
-        run: ./tools/Build-Desktop.sh
+        uses: ./.github/actions/desktop-native
+      - if: runner.os == 'Linux'
+        run: |
+          ./tools/Build-Desktop.sh
+          test -s artifacts/desktop/RemoteVideo-62.dll
+          test -s artifacts/desktop/libRemoteVideo-60.so
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:

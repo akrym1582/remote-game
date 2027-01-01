@@ -142,7 +142,8 @@ for (const codec of ["AV1", "H264", "H265"])
         await page.routeWebSocket("**/api/ws/control", (ws) => {
           if (rtc)
             createInterface({ input: rtc.stdout }).on("line", (line) => {
-              if (JSON.parse(line).pad) pad = true;
+              const report = JSON.parse(line).pad;
+              if (report && Buffer.from(report, "base64")[13] === 1) pad = true;
               if (JSON.parse(line).answer) {
                 ws.send(line);
                 pump((v) => rtc.stdin.write(v));
@@ -151,7 +152,7 @@ for (const codec of ["AV1", "H264", "H265"])
             });
           ws.onMessage((m) => {
             if (typeof m !== "string") {
-              if (!rtc && m.length === 28) pad = true;
+              if (!rtc && m.length === 28 && m[13] === 1) pad = true;
               if (m[1] === 0) released = true;
               return;
             }
@@ -164,10 +165,25 @@ for (const codec of ["AV1", "H264", "H265"])
           ({ mode, codec, stable }) =>
             localStorage.setItem(
               "rg.1.settings",
-              JSON.stringify({ mode, codec, stable, audio: true, retry: false }),
+              JSON.stringify({
+                mode,
+                codec,
+                stable,
+                audio: true,
+                retry: false,
+                renderer: codec === "H264" && !stable ? "Canvas2D" : "自動",
+              }),
             ),
           { mode, codec, stable: !!process.env.RG_STABLE },
         );
+        // Exercise the automatic main-thread fallback without a Worker surface.
+        // The packaged-host integration test covers the default Worker socket.
+        if (mode === "WSS" && codec !== "H264" && !process.env.RG_STABLE)
+          await page.addInitScript(() => {
+            Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
+              value: undefined,
+            });
+          });
         // The fixture consists of independent keyframes. Inject one backlog
         // after startup and ensure WebCodecs resumes on the next keyframe.
         const overload = mode === "WSS" && codec === "H264" && !process.env.RG_STABLE;
@@ -191,12 +207,19 @@ for (const codec of ["AV1", "H264", "H265"])
 
         await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/, { timeout: 12000 });
         if (overload) await expect(page.locator("pre")).toContainText(/"decoderResets": [1-9]/);
+        // A keyboard-only session no longer sends periodic idle pad packets.
+        // Verify an actual pressed button through the selected transport.
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "getGamepads", {
+            value: () => [{ axes: [0, 0, 0, 0], buttons: [{ value: 1 }] }],
+          });
+        });
         await page.getByTitle("入力を開始").click();
         await expect.poll(() => pad).toBe(true);
         await page.keyboard.press("Escape");
         await expect.poll(() => released).toBe(true);
         if (!rtc) await expect(page.locator("pre")).toContainText(/"audioFrames": [1-9]/);
-        console.log(mode, codec, await page.locator("pre").textContent());
+        console.log(mode, codec, "video and pad delivery verified");
         if (mode === "WSS") {
           await expect(page.locator("pre")).toContainText(/"drawSamples": [1-9]/);
           if (!process.env.RG_STABLE) await expect(page.locator("pre")).toContainText("Canvas2D");

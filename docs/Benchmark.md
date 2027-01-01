@@ -3,7 +3,7 @@
 画面に許諾済みの同じ動きのある自作映像を表示し、Run-Benchmark.ps1 で各 90 フレームをエンコードします。artifacts/probe-* の生ストリーム、ffprobe JSON、summary.csv のコーデック、1280×720、8bit、復号結果を確認します。GPU 非対応は失敗として記録します。これは初期化と復号の試験です。静止画面と動きのあるゲームを分けて配信性能を測ります。
 
 1. GPU、VM サイズ、リージョン、ドライバー、OS、ブラウザ、画面、TURN の有無、ソース、設定を固定します。AV1 8、HEVC 10、H.264 12 Mbps は初期目安です。同一帯域でも比較します。
-2. 各 30 分、720p30、1080p30/60、RTC と WSS、video と WebGL2 と Canvas2D の組合せで実施します。前後の JSON、CPU、GPU Encode/Decode、メモリ、温度、利用可能なら電力と GPU コピー数を記録します。WSS の encode は取得待ちを含む 1 回分です。P95 は別途 ETW/GPUView で取得後から出力までを計測してください。
+2. 各 30 分、720p30、1080p30/60、RTC と WSS、video と WebGL2 と Canvas2D の組合せで実施します。前後の JSON、CPU、GPU Encode/Decode、メモリ、温度、利用可能なら電力と GPU コピー数を記録します。従来版の WSS の encode は取得待ちを含みます。開発版の hostMs では read と encode を区別します。P95 は別途 ETW/GPUView で取得後から出力までを計測してください。
 3. 隔離回線で 5 Mbps 制限、100 ms 遅延、ランダム損失 3%、UDP 遮断、映像 WS 断を別々に試します。目標低下、回復、初回表示までの時間、切替理由、音切れ、パッド中立までの時間を記録します。TURN TCP が有効なら UDP 遮断だけでは WSS にならないことがあります。
 4. 操作 LED と画面変化を高速カメラで同時撮影しフレーム差を測定します。目標は操作から表示 50 ms、映像処理 P95 10 ms。RTT は操作遅延とは別です。送信量概算は Mbps × 0.45 GB/時、月換算は 720 時間連続使用の仮定です。Azure の課金値は別途確認します。
 
@@ -73,3 +73,37 @@ python3 tests/compare_latency.py \
   --old-desktop old/client/RemoteGame.Desktop.dll \
   --new-desktop new/client/RemoteGame.Desktop.dll > comparison.csv
 ```
+
+## Worker 既定化と配信処理の見直し
+
+[設定と統計の見方](Realtime.md)。比較元は PR #10 の `24fb922` です。配布版 desktop.3 / linux.3 からの差とは異なります。
+
+[初回試作の全 2,000 件](results/realtime-trial.csv)。旧・新・新・旧の 4 起動、1 起動 50 回、各条件・各版 100 回です。720p60、WSS の通常 Canvas2D を固定した場合、静止画面で中央値 48.90 → 34.99 ms、動きのある画面で 43.71 → 45.54 ms でした。WebRTC デスクトップの静止時 P95 は 69.08 → 78.78 ms と悪化したため、WebRTC の画面取得間隔と RTP の時刻制御を変更しました。初回の数値にはこれらの変更や Worker 既定化は含まれません。
+
+### 同じ配信で WSS 描画だけを変更した比較
+
+仮想 GPU を使えるようにした Chromium 156 と、PR #10 を基にした開発版ホストで比較しました。4 方式の比較では全て同じホスト、同じブラウザ設定です。描画方式を明示し、開始時と終了時の統計が一致すること、WebGPU が代替経路に戻っていないことを検査しました。[全 800 件](results/realtime-renderers.csv)
+
+|描画|静止時 中央値 / P95 / P99（ms）|動きあり 中央値 / P95 / P99（ms）|動きあり 描画 fps|
+|---|---:|---:|---:|
+|通常の Canvas2D|41.46 / 72.36 / 85.49|67.54 / 158.91 / 241.49|52.5|
+|Worker Canvas2D|45.89 / 114.27 / 140.66|88.45 / 344.01 / 432.07|54.0|
+|WebGL2 Worker|51.35 / 164.73 / 199.08|67.74 / 139.85 / 208.22|27.7|
+|Worker WebGPU|178.76 / 301.09 / 324.99|302.69 / 572.91 / 739.92|9.1|
+
+- 描画 fps は各起動で最初の描画から統計取得時までの平均値を求めた後、4 起動の中央値を掲載しています。ブラウザへ描画を渡す頻度であり、物理モニターの更新回数とは差があります。CSV の meanRenderFPS と drops は同じ起動内の各行に共通です。
+- この条件では通常の Canvas2D が両画面で中央値最小です。動きのあるときの WebGL2 との差は 0.2 ms で、測定の揺れを考えると優劣を断定できません。Worker は描画の頻度を保てても表示までの待ちが増える場合があります。「自動」の Worker が重い端末では「WSS 描画」を Canvas2D に変更してください。
+- Worker Canvas2D と Worker WebGPU は同じ Worker 内で受信・復号します。通常の Canvas2D はメインで受信・復号・描画し、WebGL2 はメインで復号して Worker へ渡します。このため各方式の違いにはスレッド間の転送なども含みます。
+- SwiftShader は CPU で GPU の動作を再現します。Xvfb と同居し、ほかの処理とも CPU を共有します。実 GPU の WebGPU 性能、描画 API 単体の実行時間、通常設定のブラウザでの結果には換算できません。最初のテストで WebGPU の映像取り込みができなかった構成は通常 Canvas2D への復帰確認にのみ使いました。
+
+#### 再現手順
+
+Linux でテスト用の Xvfb、Xauth、libXtst、Chromium とプロジェクトの Web 依存関係を準備します。ホストの同じフォルダーに同梱の wwwroot と x11-capture を置いてください。各方式を毎回違う順番で 4 回起動し、1 回に 4 件を準備、25 件を測定します。入力間隔の乱数シードも対応させています。実 GPU のある端末でブラウザ自体の実機性能を測る場合には、仮想 X サーバーの制約と利用アダプターを別途確認してください。
+
+```sh
+CHROMIUM=/usr/bin/chromium SOFTWARE_WEBGPU=1 LP_NUM_THREADS=3 \
+  python3 tests/compare_renderers.py --host artifacts/measure/Host.dll \
+  --samples 25 --scenes idle motion > renderers.csv
+```
+
+今回の仮想画面では Mesa 25.0.7 のソフトウェア Vulkan ライブラリの検索先もテストプロセスに設定しました。WebGPU アダプターは各起動で SwiftShader と確認しました。SOFTWARE_WEBGPU は使い捨てのローカル試験でのみソフトウェア描画用のブラウザオプションを有効にします。普段のブラウザには設定しないでください。指定を省略すると既定の GPU 選択を使います。対象の方式を利用できない場合、測定をエラーで停止します。

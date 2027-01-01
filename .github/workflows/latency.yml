@@ -1,0 +1,95 @@
+name: Latency comparison
+on:
+  pull_request:
+    paths:
+      - 'src/Host/**'
+      - 'src/Desktop/**'
+      - 'src/Shared/**'
+      - 'src/Media/**'
+      - 'src/Rtc/**'
+      - 'src/Web/**'
+      - 'tools/Build-*.sh'
+      - 'tests/*latency*.py'
+      - 'tests/desktop_browser.cjs'
+      - '.github/workflows/latency.yml'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Baseline branch or commit
+        default: '24fb922de5fea686769ab03215b290e6c4cd2536'
+        required: true
+      samples:
+        description: Samples per launch (two launches per version)
+        default: '50'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: latency-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.baseline || github.event.pull_request.base.sha }}
+          persist-credentials: false
+          path: baseline
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/Rtc/go.mod
+          cache-dependency-path: src/Rtc/go.sum
+      - name: Build both trees in the same environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libsdl2-2.0-0 xvfb xauth libxtst6 libavcodec-dev libavutil-dev libswscale-dev libx11-dev libxext-dev libxdamage-dev libxfixes-dev libva-dev libegl-dev libgles-dev
+          for dir in baseline .; do
+            (
+              cd "$dir"
+              dotnet restore --locked-mode
+              (cd src/Web && npm ci && npm run check)
+              RG_REQUIRE_NATIVE=1 ./tools/Build-LinuxHost.sh --use-built-web
+              RG_REQUIRE_NATIVE=1 ./tools/Build-Desktop.sh
+              mkdir -p artifacts/measure
+              tar -xf artifacts/remote-game-linux-host.tar.gz -C artifacts/measure
+            )
+          done
+          (cd src/Rtc && go build -o relay testdata/relay.go)
+      - name: Compare keyboard input to observed pixel changes
+        env:
+          SAMPLES: ${{ inputs.samples || '5' }}
+        run: |
+          profiles=(web-auto desktop)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            profiles+=(web worker web-rtc desktop-rtc)
+          fi
+          export CHROMIUM=$(command -v google-chrome)
+          python3 tests/compare_latency.py --samples "$SAMPLES" --profiles "${profiles[@]}" --scenes idle motion --diagnostics stages.csv \
+            --old-host baseline/artifacts/measure/Host.dll --new-host artifacts/measure/Host.dll \
+            --old-desktop baseline/artifacts/desktop/RemoteGame.Desktop.dll \
+            --new-desktop artifacts/desktop/RemoteGame.Desktop.dll > latency.csv
+          {
+            echo "Xvfb, CPU, H.264 720p, 4 Mbps, muted. $(git -C baseline rev-parse HEAD) → $(git rev-parse HEAD)"
+            echo
+            python3 tests/latency_summary.py < latency.csv
+          } | tee results.md
+          cat results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: latency-comparison
+          path: |
+            latency.csv
+            stages.csv
+            results.md

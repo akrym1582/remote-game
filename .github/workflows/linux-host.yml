@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - 'src/Shared/**'
+      - 'src/Media/**'
+      - 'tools/Build-LinuxMedia.sh'
       - 'src/Desktop/**'
       - 'tests/desktop_*'
       - 'src/Host/**'
@@ -39,6 +41,8 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libsdl2-2.0-0 xvfb xauth x11-utils pulseaudio libxtst6 libopus0 libevdev2 python3-gi python3-dbus python3-gst-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly
+          sudo apt-get install -y libavcodec-dev libavutil-dev libswscale-dev libx11-dev libxext-dev libxdamage-dev libxfixes-dev
+          echo 'RG_REQUIRE_NATIVE=1' >> "$GITHUB_ENV"
           python3 -m venv /tmp/remote-game-venv
           /tmp/remote-game-venv/bin/pip install websockets==16.0
       - run: dotnet restore --locked-mode && dotnet build --no-restore && RG_TEST_SDL=1 dotnet test --no-build
@@ -73,19 +77,21 @@ jobs:
           export RG_TEST_HOST="$RUNNER_TEMP/host/Host.dll"
           export CHROMIUM=$(command -v google-chrome)
           PAD=1 SAMPLES=3 python3 tests/desktop_latency.py
-          WEB_ONLY=1 RENDERER=Worker SAMPLES=3 python3 tests/desktop_latency.py
+          WEB_ONLY=1 CHECK_WORKER_SOCKET=1 SWITCH_RENDERER=1 RENDERER=Worker FPS=90 SAMPLES=3 python3 tests/desktop_latency.py
           (cd src/Rtc && go build -o ../Desktop/bin/Release/net10.0/receiver ./cmd/receiver)
-          RTC_LOCAL_TEST=1 DESKTOP_ONLY=1 RTC=1 GPU=1 SAMPLES=3 python3 tests/desktop_latency.py
+          RTC_LOCAL_TEST=1 DESKTOP_ONLY=1 FPS=120 RTC=1 GPU=1 SAMPLES=3 python3 tests/desktop_latency.py
       - name: Verify and checksum the archive
         working-directory: artifacts
         run: |
           tar -tzf remote-game-linux-host.tar.gz > linux-host-files.txt
+          grep -Fx './x11-capture' linux-host-files.txt
+          grep -Fx './Realtime.md' linux-host-files.txt
           grep -Fx './rtc' linux-host-files.txt
           grep -Fx './wayland.py' linux-host-files.txt
           grep -Fx './Host.dll' linux-host-files.txt
           grep -Fx './Run-LinuxHost.sh' linux-host-files.txt
           grep -Fx './wwwroot/index.html' linux-host-files.txt
-          (cd "$RUNNER_TEMP/host" && zip -qr "$GITHUB_WORKSPACE/artifacts/remote-game-web.zip" wwwroot LICENSE THIRD_PARTY_NOTICES.md LinuxHost.md)
+          (cd "$RUNNER_TEMP/host" && zip -qr "$GITHUB_WORKSPACE/artifacts/remote-game-web.zip" wwwroot LICENSE *.md results)
           unzip -t remote-game-web.zip
           sha256sum remote-game-linux-host.tar.gz remote-game-web.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -123,4 +129,4 @@ jobs:
           gh release create "$RELEASE_TAG" remote-game-linux-host.tar.gz remote-game-web.zip SHA256SUMS.txt \
             --verify-tag --prerelease --latest=false \
             --title "Remote Game $RELEASE_TAG (Web / Linux X11 / Wayland)" \
-            --notes "低遅延描画とマウス送信を改善。新規導入は Linux ホスト一式、既存ホストの Web 更新には remote-game-web.zip を選択してください。[導入手順](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/LinuxHost.md) を参照してください。"
+            --notes "新規導入は remote-game-linux-host.tar.gz を展開し LinuxHost.md を開いてください。低遅延 WSS は Worker Canvas2D が既定です。X11 の変更検知、90 / 120 fps、帯域調整、短い音声パケットは同じ版のホストで試してください。Web 画面のみの更新は remote-game-web.zip を使えます。[低遅延設定](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/Realtime.md)"

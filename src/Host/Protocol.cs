@@ -2,10 +2,11 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using static System.Buffers.Binary.BinaryPrimitives;
 
-public record Settings(string Codec, string Mode, int Height, int Fps, int Min, int Target, int Max, bool Auto, bool Audio, int Display)
+public record Settings(string Codec, string Mode, int Height, int Fps, int Min, int Target, int Max, bool Auto, bool Audio, int Display,
+    bool AdaptiveResolution = false, bool ShortAudio = false)
 {
     public static readonly string[] Codecs = ["AV1", "H265", "H264"];
-    public bool Valid => Codecs.Contains(Codec) && Mode is "RTC" or "WSS" && Height is 720 or 1080 && Fps is 30 or 60 && Min >= 2 && Min <= Target && Target <= Max && Max <= 30 && Display is >= 0 and < 8;
+    public bool Valid => Codecs.Contains(Codec) && Mode is "RTC" or "WSS" && Height is 540 or 720 or 1080 && Fps is 30 or 60 or 90 or 120 && Min >= 2 && Min <= Target && Target <= Max && Max <= 30 && Display is >= 0 and < 8;
 }
 public class Tickets(string mode, bool audio)
 {
@@ -65,21 +66,59 @@ public static class Wire
         throw new InvalidDataException();
     }
 }
-public class Quality(Settings s)
+
+// Feedback is processed by one control reader. Publish the bitrate and size together
+// so the encoder never observes a half-updated configuration.
+public sealed class Quality
 {
-    int good;
-    public volatile int Mbps = s.Target;
-    public void Feedback(int rtt, int queue, int loss)
+    readonly Settings s;
+    public Quality(Settings settings) => current = s = settings;
+    int good, congested, cooldown, baseline = int.MaxValue;
+    volatile Settings current;
+    public Settings Current => current;
+    public int Mbps => current.Target;
+
+    public void Feedback(int rtt, int queue, int loss, int jitter = 0, int decode = 0, double send = 0)
     {
-        if (queue >= 3 || rtt > 220 || loss > 3)
+        if (!s.Auto) return;
+        rtt = Math.Clamp(rtt, 0, 60_000);
+        if (rtt > 0) baseline = Math.Min(baseline, rtt);
+        double budget = 1000d / s.Fps;
+        bool overload = queue >= 3 || rtt > 220 || (long)rtt - baseline > 50 ||
+            loss > 3 || jitter > 30 || send > Math.Max(35, budget * 2) || decode > budget * 1.5;
+        int rate = current.Target, height = current.Height;
+        if (cooldown > 0) cooldown--;
+        if (overload)
         {
-            Mbps = Math.Max(s.Min, Mbps * 3 / 4);
             good = 0;
+            congested++;
+            rate = Math.Max(s.Min, rate * 3 / 4);
+            if (s.AdaptiveResolution && cooldown == 0 && congested >= 3 &&
+                (rate <= Math.Max(s.Min, height == 1080 ? 6 : 3) || decode > budget * 1.5))
+            {
+                height = height == 1080 ? 720 : 540;
+                congested = 0;
+                cooldown = 8;
+            }
         }
-        else if (++good >= 5)
+        else
         {
-            Mbps = Math.Min(s.Auto ? s.Max : s.Target, Mbps + 1);
-            good = 0;
+            congested = 0;
+            if (queue > 1 || jitter > 15 || loss > 1 || send > budget || (long)rtt - baseline > 35)
+                good = 0;
+            else if (++good % 5 == 0)
+            {
+                rate = Math.Min(s.Max, rate + Math.Max(1, rate / 8));
+                if (height < s.Height && cooldown == 0 && good >= 10 &&
+                    rate >= Math.Min(s.Target, height == 540 ? 4 : 8))
+                {
+                    height = height == 540 ? 720 : 1080;
+                    cooldown = 10;
+                    good = 0;
+                }
+            }
         }
+        if (rate != current.Target || height != current.Height)
+            current = s with { Target = rate, Height = height };
     }
 }

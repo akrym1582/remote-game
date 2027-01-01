@@ -5,7 +5,9 @@ sealed class Controller : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     struct State { public uint Sequence; public XboxReport Pad; }
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("xinput1_4.dll")] static extern uint XInputGetState(uint index, out State state);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("xinput1_4.dll")] static extern uint XInputSetState(uint index, ref uint motors);
     [DllImport("SDL2")] static extern int SDL_InitSubSystem(uint flags);
     [DllImport("SDL2")] static extern int SDL_NumJoysticks();
@@ -29,6 +31,10 @@ sealed class Controller : IDisposable
     {
         xinput = useXInput;
         if (xinput && !OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Use --pad on Linux");
+        // Fail on the caller's error path before starting the sampler thread.
+        // Do not read button state until the player explicitly arms input.
+        if (xinput)
+            NativeLibrary.Free(NativeLibrary.Load("xinput1_4.dll", typeof(Controller).Assembly, DllImportSearchPath.System32));
         if (!xinput && SDL_InitSubSystem(0x2000) != 0) throw new IOException("SDL controller init");
         packet[0] = 1;
         packet[1] = 3;
@@ -88,7 +94,7 @@ sealed class Controller : IDisposable
         refresh = now + 50;
         WriteUInt32LittleEndian(packet.AsSpan(4), ++seq);
         WriteUInt32LittleEndian(packet.AsSpan(8), (uint)now);
-        return packet; // Send completes before the next poll.
+        return packet; // The sampler snapshots this before queuing a send.
     }
 
     public void Rumble(int value)

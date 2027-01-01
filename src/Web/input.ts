@@ -12,6 +12,8 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
   let motionTimer: ReturnType<typeof setTimeout> | undefined;
   let lastMotion = -Infinity;
   let lastPad: Uint8Array | undefined;
+  const scratch = new Uint8Array(28),
+    padView = new DataView(scratch.buffer);
   let padSentAt = -Infinity;
   const mapping = s.mapping.split(",").map(Number);
   let padTimer: ReturnType<typeof setInterval> | undefined;
@@ -21,11 +23,13 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     motors = undefined;
   }
   function release() {
+    cancelAnimationFrame(poll);
+    poll = 0;
     clearInterval(padTimer);
     padTimer = undefined;
     stopFeedback();
     if (enabled) send(Uint8Array.of(1, 0));
-    enabled = false;
+    enabled = connected = false;
     clearTimeout(motionTimer);
     motionTimer = undefined;
     lastMotion = -Infinity;
@@ -35,13 +39,19 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     sticks.fill(0);
     if (document.pointerLockElement) document.exitPointerLock();
   }
+  function fastPoll() {
+    if (!enabled || s.stable || !s.pad || padTimer !== undefined) return;
+    padTimer = setInterval(() => {
+      if (enabled) sendPad(performance.now());
+    }, 5);
+  }
+  window.addEventListener("gamepadconnected", fastPoll, opts);
   function arm() {
     if (!enabled) {
       enabled = true;
-      if (s.pad && !s.stable)
-        padTimer = setInterval(() => {
-          if (enabled) sendPad(performance.now());
-        }, 5);
+      last = -100;
+      if (s.stable || s.touch) poll = requestAnimationFrame(tick);
+      if (s.pad && navigator.getGamepads?.().some(Boolean)) fastPoll();
       send(Uint8Array.of(1, 1));
     }
     if (s.relative && !document.pointerLockElement) el.requestPointerLock()?.catch(() => {});
@@ -101,14 +111,20 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     v.setUint16(
       3,
       s.relative
-        ? (old?.getInt16(3, true) ?? 0) + e.movementX * s.sensitivity
+        ? Math.max(
+            -32768,
+            Math.min(32767, (old?.getInt16(3, true) ?? 0) + e.movementX * s.sensitivity),
+          )
         : clamp(0.5 + (e.clientX - r.x - r.width / 2) / (16 * factor)),
       true,
     );
     v.setUint16(
       5,
       s.relative
-        ? (old?.getInt16(5, true) ?? 0) + e.movementY * s.sensitivity
+        ? Math.max(
+            -32768,
+            Math.min(32767, (old?.getInt16(5, true) ?? 0) + e.movementY * s.sensitivity),
+          )
         : clamp(0.5 + (e.clientY - r.y - r.height / 2) / (9 * factor)),
       true,
     );
@@ -123,9 +139,14 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     lastMotion = performance.now();
     send(packet);
   }
+  // Raw pointer events avoid frame alignment where supported. Keep only
+  // one event source so relative deltas are never counted twice.
+  const motionEvent =
+    !s.stable && "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
   el.addEventListener(
-    "pointermove",
-    (e) => {
+    motionEvent,
+    (event) => {
+      const e = event as PointerEvent;
       move(e);
       if (!pos || s.stable || motionTimer !== undefined) return;
       // Send the leading event immediately, coalesce bursts below 200 Hz.
@@ -150,16 +171,23 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     if (!enabled || now - last < 8) return;
     last = now;
     if (s.stable && pos) flushMotion();
-    if (padTimer === undefined) sendPad(now);
+    if ((s.pad || s.touch) && padTimer === undefined) sendPad(now);
   }
   function sendPad(now: number) {
     const pad = s.pad ? navigator.getGamepads?.().find(Boolean) : null;
     connected = !!pad;
-    if (!pad && motors) stopFeedback();
+    if (pad) fastPoll();
+    else {
+      if (motors) stopFeedback();
+      if (padTimer !== undefined) {
+        clearInterval(padTimer);
+        padTimer = undefined;
+      }
+    }
     const value = (i: number) =>
       Math.max(buttons.get(i) ?? 0, pad?.buttons[mapping[i]]?.value ?? 0);
-    const p = new Uint8Array(28),
-      v = new DataView(p.buffer);
+    const p = scratch,
+      v = padView;
     p[0] = 1;
     p[1] = 3;
     p[12] = 1;
@@ -182,15 +210,19 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     // Keep refreshing unchanged reports for unreliable RTC delivery. Edges,
     // including the final neutral report, must never wait for that refresh.
     if (lastPad && now - padSentAt < 50 && p.every((b, i) => i < 12 || b === lastPad![i])) return;
-    lastPad = p;
     padSentAt = now;
     v.setUint32(4, ++seq, true);
     v.setUint32(8, now, true);
-    send(p);
+    lastPad = p.slice();
+    send(lastPad);
   }
-  poll = requestAnimationFrame(tick);
   const heartbeat = setInterval(() => {
-    if (enabled) send(Uint8Array.of(1, 1));
+    if (!enabled) return;
+    send(Uint8Array.of(1, 1));
+    // Some browsers expose a pad only after the first button press. Do not
+    // request compositor ticks or stream neutral reports for keyboard-only play.
+    if (!poll && padTimer === undefined && s.pad && navigator.getGamepads?.().some(Boolean))
+      fastPoll();
   }, 100);
   return {
     arm,
@@ -216,6 +248,19 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     },
     fit(value: string) {
       s.fit = value;
+    },
+    touch(value: boolean) {
+      if (s.touch === value) return;
+      s.touch = value;
+      if (!value) {
+        buttons.clear();
+        sticks.fill(0);
+        if (enabled) sendPad(performance.now());
+        if (!s.stable) {
+          cancelAnimationFrame(poll);
+          poll = 0;
+        }
+      } else if (enabled && !poll) poll = requestAnimationFrame(tick);
     },
     get enabled() {
       return enabled;

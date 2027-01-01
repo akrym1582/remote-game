@@ -32,9 +32,9 @@
 
 ## ブラウザの描画
 
-「安定性優先」をオフにし、WSS で「WSS 描画」を Worker にして接続します。統計の renderer が Worker Canvas2D なら、WebCodecs の復号と OffscreenCanvas の描画を同じ Worker で処理しています。初期化失敗や過負荷時は Canvas2D に戻ります。「自動」は従来どおり低遅延時に Canvas2D を使用します。WebRTC の描画には影響しません。
+開発版の低遅延 WSS は「WSS 描画」の「自動」で Worker Canvas2D を使います。統計で renderer が Worker Canvas2D、videoReceive が Worker なら、映像の受信・WebCodecs の復号・OffscreenCanvas の描画を同じ Worker で処理しています。使えなければ通常の Canvas2D に戻ります。WebRTC の描画には影響しません。[新しい設定と統計](Realtime.md) も参照してください。
 
-## 仮想環境での比較
+## 仮想環境での比較（PR #10 時点）
 
 Linux の Xvfb、Chromium、各方式50回。順番は旧・新・新・旧で各回の冒頭4件を除いた25件を集計しました。p95 は昇順の48件目です。
 

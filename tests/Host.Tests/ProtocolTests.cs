@@ -6,7 +6,7 @@ public class ProtocolTests
     public void Limits()
     {
         Assert.True(s.Valid);
-        foreach (var bad in new[] { s with { Max = 31 }, s with { Target = 1 }, s with { Display = -1 }, s with { Mode = "udp" }, s with { Codec = "x" }, s with { Height = 900 }, s with { Fps = 90 } })
+        foreach (var bad in new[] { s with { Max = 31 }, s with { Target = 1 }, s with { Display = -1 }, s with { Mode = "udp" }, s with { Codec = "x" }, s with { Height = 900 }, s with { Fps = 91 } })
             Assert.False(bad.Valid);
     }
     [Fact]

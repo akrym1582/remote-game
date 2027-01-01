@@ -1,9 +1,12 @@
 """Run only on disposable Xvfb displays. CSV goes to stdout."""
 import ctypes as c
 import os
+import json
+import contextlib
 from pathlib import Path
 import random
 import secrets
+import select
 import signal
 import subprocess as sp
 import sys
@@ -12,12 +15,24 @@ import threading
 import time
 
 xvfb = ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24 -nolisten tcp"]
-if os.getenv("FPS", "30") not in ("30", "60"):
-    raise ValueError("FPS must be 30 or 60")
+if os.getenv("FPS", "30") not in ("30", "60", "90", "120"):
+    raise ValueError("Unsupported FPS")
 if len(sys.argv) == 1:
     os.environ.update(RG_TEST_DISPOSABLE_DISPLAY="1", SDL_VIDEODRIVER="x11", RemoteGameWayland="0")
     os.environ.pop("WAYLAND_DISPLAY", None)
-    sys.exit(sp.call(xvfb + [sys.executable, __file__, "host"]))
+    # Collect children orphaned by Xvfb/Chromium during repeated CI launches,
+    # including on container hosts whose PID 1 does not perform this duty.
+    if sys.platform == "linux":
+        c.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+    result = sp.call(xvfb + [sys.executable, __file__, "host"])
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        try:
+            if os.waitpid(-1, os.WNOHANG)[0] == 0:
+                time.sleep(0.01)
+        except ChildProcessError:
+            break
+    sys.exit(result)
 
 if os.getenv("RG_TEST_DISPOSABLE_DISPLAY") != "1" or sys.argv[1] not in ("host", "desktop", "web"):
     raise SystemExit("Run without arguments to create disposable displays")
@@ -33,12 +48,45 @@ def react():
     x.XSelectInput(d, root, 1)
     event = (c.c_long * 24)()
     color = 0x202020
+    moving = os.getenv("MOTION") == "1"
+    x.XCreateGC.restype = c.c_void_p
+    gc = c.c_void_p(x.XCreateGC(d, root, 0, None))
+    x.XSetWindowBackground(d, root, color)
+    x.XClearWindow(d, root)
+    x.XFlush(d)
+    deadline = time.monotonic()
     while True:
-        x.XSetWindowBackground(d, root, color)
-        x.XClearWindow(d, root)
-        x.XFlush(d)
-        x.XWindowEvent(d, root, 1, event)
+        if moving:
+            # Keep animating most of the desktop independently from the probe.
+            # A fixed central band is changed *only* by key events.
+            if not x.XPending(d):
+                select.select([x.XConnectionNumber(d)], [], [], max(0, deadline-time.monotonic()))
+            if time.monotonic() >= deadline:
+                now = time.monotonic()
+                deadline = max(deadline + 1/60, now)
+                offset = int(now * 260) % 160
+                for row in range(8):
+                    if row in (2, 3, 4):
+                        continue
+                    for col in range(-1, 17):
+                        x.XSetForeground(d, gc, 0x285878 if (col+row) % 2 else 0xc79535)
+                        x.XFillRectangle(d, root, gc, col*80+offset, row*90, 80, 90)
+                x.XFlush(d)
+            if not x.XPending(d):
+                continue
+        if moving:
+            x.XNextEvent(d, event)
+            if event[0] & 0xffffffff != 2:  # KeyPress
+                continue
+        else:
+            x.XWindowEvent(d, root, 1, event)
         color ^= 0xc0c0c0
+        x.XSetWindowBackground(d, root, color)
+        if moving:
+            x.XClearArea(d, root, 0, 180, 1280, 270, 0)
+        else:
+            x.XClearWindow(d, root)
+        x.XFlush(d)
 
 
 def bright():
@@ -53,14 +101,16 @@ def measure(client, run):
     desktop = os.getenv("RG_TEST_DESKTOP", "src/Desktop/bin/Release/net10.0/RemoteGame.Desktop.dll")
     command = (["node", "tests/desktop_browser.cjs"] if client == "web" else
                ["dotnet", desktop, origin, "--mute"])
+    if client == "desktop" and os.getenv("STAGES") == "1":
+        command.append("--stats")
     if client == "desktop" and os.getenv("PAD") == "1":
         command.append("--pad")
     if client == "desktop" and os.getenv("RTC") == "1":
         command.append("--rtc")
     if client == "desktop" and os.getenv("GPU") == "1":
         command.append("--gpu")
-    if client == "desktop" and os.getenv("FPS") == "60":
-        command.append("--60fps")
+    if client == "desktop" and os.getenv("FPS", "30") != "30":
+        command.append("--" + os.environ["FPS"] + "fps")
     with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, start_new_session=True) as app:
         try:
             app.stdin.write(sys.stdin.buffer.read())
@@ -72,7 +122,7 @@ def measure(client, run):
             for state in (1, 0):
                 xt.XTestFakeButtonEvent(d, 1, state, 0)
             x.XSync(d, 0)
-            rng = random.Random(42)
+            rng = random.Random(int(os.getenv("LATENCY_SEED", "42")))
             for i in range(-4, int(os.getenv("SAMPLES", "25"))):
                 time.sleep(rng.uniform(.08, .16))
                 before = bright()
@@ -87,6 +137,10 @@ def measure(client, run):
                 ms = (time.monotonic_ns() - start) / 1e6
                 if i >= 0:
                     print(f"{client},{run},{i+1},{ms:.3f}", flush=True)
+            if client == "web":
+                app.send_signal(signal.SIGUSR2)
+                if app.stdout.readline().strip() != b"VERIFIED":
+                    raise RuntimeError("Renderer changed or stopped during measurement")
         finally:
             if app.poll() is None:
                 os.killpg(app.pid, signal.SIGINT if client == "desktop" else signal.SIGTERM)
@@ -94,6 +148,21 @@ def measure(client, run):
                     app.wait(5)
                 except sp.TimeoutExpired:
                     os.killpg(app.pid, signal.SIGKILL)
+
+
+@contextlib.contextmanager
+def local_relay(env):
+    if os.getenv("RG_TEST_RELAY") != "1":
+        yield
+        return
+    with sp.Popen(["src/Rtc/relay"], stdin=sp.PIPE, stdout=sp.PIPE) as relay:
+        try:
+            server = json.loads(relay.stdout.readline())
+            server["urls"] = [server["urls"]]
+            env["Ice"] = json.dumps([server])
+            yield
+        finally:
+            relay.stdin.close()
 
 
 def trial(client, run, folder):
@@ -107,14 +176,14 @@ def trial(client, run, folder):
                ASPNETCORE_Kestrel__Certificates__Default__KeyPath=str(key))
     password = secrets.token_urlsafe(24).encode()
     sp.run(["dotnet", host, "password"], env=env, input=password, check=True, stdout=sp.DEVNULL)
-    with sp.Popen(["dotnet", host], cwd=host.parent, env=env, start_new_session=True,
+    with local_relay(env), sp.Popen(["dotnet", host], cwd=host.parent, env=env, start_new_session=True,
                   stdout=sp.DEVNULL) as server:
         try:
             time.sleep(2)
             if server.poll() is not None:
                 raise RuntimeError("Host startup")
             sp.run(xvfb + [sys.executable, __file__, client, str(run)], input=password,
-                   env=dict(os.environ, SSL_CERT_FILE=str(cert)), check=True, timeout=90)
+                   env=dict(os.environ, SSL_CERT_FILE=str(cert)), check=True, timeout=150)
         finally:
             if server.poll() is None:
                 os.killpg(server.pid, signal.SIGTERM)

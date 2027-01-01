@@ -13,6 +13,12 @@ elif [[ ! ${DISPLAY:-} =~ ^:[0-9]+(\.[0-9]+)?$ ]]; then
 fi
 while (( $# )); do
   case "$1" in
+    --encoder)
+      case "${2:-}" in
+        auto|x264|nvenc|vaapi) export RemoteGameEncoder="$2" ;;
+        *) echo 'Use --encoder auto, x264, nvenc or vaapi.' >&2; exit 1 ;;
+      esac
+      shift 2 ;;
     --audio)
       export RemoteGamePulseMonitor="${2:?Specify the output monitor}"
       pactl list short sources | cut -f2 | grep -Fx -- "$RemoteGamePulseMonitor" >/dev/null
@@ -27,6 +33,10 @@ while (( $# )); do
     *) break ;;
   esac
 done
+if [[ ${RemoteGameWayland:-0} == 1 && ${RemoteGameEncoder:-auto} != auto && ${RemoteGameEncoder:-auto} != x264 ]]; then
+  echo 'The Wayland portal uses x264. NVENC and VAAPI require X11.' >&2
+  exit 1
+fi
 export RemoteGameLinux=1
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 exec dotnet Host.dll "$@"

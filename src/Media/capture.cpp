@@ -1,5 +1,7 @@
 #define NOMINMAX
 #include "layout.h"
+#include <array>
+#include <chrono>
 #include <d3d11.h>
 #include <memory>
 #include <string>
@@ -28,6 +30,17 @@ struct Session {
   ComPtr<ID3D11VideoContext> ctx;
   ComPtr<ID3D11VideoProcessorEnumerator> modes;
   ComPtr<ID3D11VideoProcessor> vp;
+  // A view retains its texture. Only reuse views of the exact pool surface
+  // and array slice. Keep the cache bounded across long desktop sessions.
+  struct View {
+    ID3D11Texture2D *texture = nullptr;
+    UINT slice = 0;
+    ComPtr<ID3D11VideoProcessorInputView> input;
+    ComPtr<ID3D11VideoProcessorOutputView> output;
+  };
+  std::array<View, 3> inputs{}, outputs{};
+  size_t nextIn = 0, nextOut = 0;
+  double grabMs = 0, encodeMs = 0;
   int codec, h, fps, rate;
   int64_t seq = 0;
   bool amd;
@@ -90,6 +103,8 @@ struct Session {
     d.InputFrameRate = d.OutputFrameRate = {(UINT)fps, 1};
     check(video->CreateVideoProcessorEnumerator(&d, &modes));
     check(video->CreateVideoProcessor(modes.Get(), 0, &vp));
+    ctx->VideoProcessorSetStreamFrameFormat(vp.Get(), 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+    ctx->VideoProcessorSetStreamAutoProcessingMode(vp.Get(), 0, FALSE);
     D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb{}, yuv{};
     rgb.Nominal_Range = 2;
     yuv.YCbCr_Matrix = 1;
@@ -108,6 +123,7 @@ struct Session {
         D3D11_BIND_RENDER_TARGET;
     check(av_hwframe_ctx_init(pool));
     configure(mbps);
+    av_frame_unref(src); // discard the probe, which predates encoder startup
   }
   void configure(int mbps) {
     avcodec_free_context(&encoder);
@@ -149,10 +165,13 @@ struct Session {
     if (amd) {
       option("usage", "ultralowlatency");
       option("quality", "speed");
+      option("async_depth", "1");
+      option("preanalysis", "0");
     } else {
       option("preset", "p2");
       option("tune", "ull");
       option("zerolatency", "1");
+      option("delay", "0");
       option("rc-lookahead", "0");
     }
     check(avcodec_open2(e, impl, nullptr));
@@ -173,32 +192,59 @@ struct Session {
       configure(mbps);
       force = 1;
     }
-    if (!src->buf[0])
-      check(av_buffersink_get_frame(sink, src));
+    using Clock = std::chrono::steady_clock;
+    auto start = Clock::now();
+    grabMs = encodeMs = 0;
+    int result = av_buffersink_get_frame(sink, src);
+    if (result == AVERROR(EAGAIN))
+      return 0;
+    check(result);
+    auto captured = Clock::now();
+    grabMs = std::chrono::duration<double, std::milli>(captured - start).count();
     av_frame_unref(dst);
     check(av_hwframe_get_buffer(pool, dst, 0));
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in{};
-    in.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-    in.Texture2D.ArraySlice = (UINT)(uintptr_t)src->data[1];
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC out{};
-    out.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-    ComPtr<ID3D11VideoProcessorInputView> iv;
-    ComPtr<ID3D11VideoProcessorOutputView> ov;
-    check(video->CreateVideoProcessorInputView((ID3D11Texture2D *)src->data[0],
-                                               modes.Get(), &in, &iv));
-    check(video->CreateVideoProcessorOutputView((ID3D11Texture2D *)dst->data[0],
-                                                modes.Get(), &out, &ov));
+    auto input = (ID3D11Texture2D *)src->data[0];
+    auto output = (ID3D11Texture2D *)dst->data[0];
+    auto slice = (UINT)(uintptr_t)src->data[1];
+    ID3D11VideoProcessorInputView *iv = nullptr;
+    ID3D11VideoProcessorOutputView *ov = nullptr;
+    for (auto &v : inputs)
+      if (v.texture == input && v.slice == slice)
+        iv = v.input.Get();
+    if (!iv) {
+      auto &v = inputs[nextIn++ % inputs.size()];
+      D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in{};
+      in.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+      in.Texture2D.ArraySlice = slice;
+      check(video->CreateVideoProcessorInputView(
+          input, modes.Get(), &in, v.input.ReleaseAndGetAddressOf()));
+      v.texture = input;
+      v.slice = slice;
+      iv = v.input.Get();
+    }
+    for (auto &v : outputs)
+      if (v.texture == output)
+        ov = v.output.Get();
+    if (!ov) {
+      auto &v = outputs[nextOut++ % outputs.size()];
+      D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC out{};
+      out.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+      check(video->CreateVideoProcessorOutputView(
+          output, modes.Get(), &out, v.output.ReleaseAndGetAddressOf()));
+      v.texture = output;
+      ov = v.output.Get();
+    }
     D3D11_VIDEO_PROCESSOR_STREAM stream{};
     stream.Enable = TRUE;
-    stream.pInputSurface = iv.Get();
-    check(ctx->VideoProcessorBlt(vp.Get(), ov.Get(), 0, 1, &stream));
+    stream.pInputSurface = iv;
+    check(ctx->VideoProcessorBlt(vp.Get(), ov, 0, 1, &stream));
     av_frame_unref(src);
     dst->pts = seq++;
-    if (force)
-      dst->pict_type = AV_PICTURE_TYPE_I;
+    dst->pict_type = force ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
     check(avcodec_send_frame(encoder, dst));
     av_packet_unref(packet);
     int r = avcodec_receive_packet(encoder, packet);
+    encodeMs = std::chrono::duration<double, std::milli>(Clock::now() - captured).count();
     if (r == AVERROR(EAGAIN))
       return 0;
     check(r);
@@ -226,6 +272,10 @@ API int Read(Session *s, uint8_t *data, int cap, int force, int rate,
   } catch (...) {
     return -1;
   }
+}
+API void Timing(Session *s, double *grab, double *encode) {
+  *grab = s->grabMs;
+  *encode = s->encodeMs;
 }
 API const wchar_t *Description(Session *s) { return s->info; }
 API void Close(Session *s) { delete s; }
