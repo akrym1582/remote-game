@@ -1,0 +1,97 @@
+launch,version,scene,profile,fps,seed,renderFPS,meanRenderFPS,grabP95,encodeP95,readP95,sendP95,decodeP95,drawP95,rtcIntervalP95,jitterBufferMs,drops,renderer
+1,old,idle,web-auto,60,42,59,,,,,,,,,,109,Canvas2D (desynchronized)
+2,new,idle,web-auto,60,42,13,11.6,5.182,13.228,126.668,0.852,6,35.7,,,0,Worker Canvas2D
+3,new,idle,web-auto,60,43,13,11.3,5.368,9.551,114.637,1.225,4,23.7,,,0,Worker Canvas2D
+4,old,idle,web-auto,60,43,59,,,,,,,,,,117,Canvas2D (desynchronized)
+5,new,idle,web-auto,60,44,13.2,11.5,6.328,9.126,118.159,0.94,7.6,24.6,,,0,Worker Canvas2D
+6,old,idle,web-auto,60,44,54,,,,,,,,,,100,Canvas2D (desynchronized)
+7,old,idle,web-auto,60,45,61,,,,,,,,,,54,Canvas2D (desynchronized)
+8,new,idle,web-auto,60,45,13,11.4,3.245,10.996,115.121,1.219,4.5,24.2,,,0,Worker Canvas2D
+9,old,idle,web,60,42,60,,,,,,,,,,40,Canvas2D (desynchronized)
+10,new,idle,web,60,42,13,11.8,3.784,8.833,109.795,0.861,3.4,17.7,,,1,Canvas2D (desynchronized)
+11,new,idle,web,60,43,12.9,11.7,3.582,5.586,107.273,0.589,3,23.5,,,0,Canvas2D (desynchronized)
+12,old,idle,web,60,43,60,,,,,,,,,,41,Canvas2D (desynchronized)
+13,new,idle,web,60,44,13,11.6,3.717,7.615,113.217,1.18,4.2,18.6,,,0,Canvas2D (desynchronized)
+14,old,idle,web,60,44,55,,,,,,,,,,80,Canvas2D (desynchronized)
+15,old,idle,web,60,45,57,,,,,,,,,,128,Canvas2D (desynchronized)
+16,new,idle,web,60,45,14.2,11.5,9.05,10.503,122.3,0.738,4.2,18.5,,,0,Canvas2D (desynchronized)
+17,old,idle,worker,60,42,55,,,,,,,,,,78,Worker Canvas2D
+18,new,idle,worker,60,42,12,10.7,12.263,13.786,123.818,1.297,7.7,27.2,,,0,Worker Canvas2D
+19,new,idle,worker,60,43,12,11.4,5.239,10.11,119.137,1.138,6.3,25.5,,,0,Worker Canvas2D
+20,old,idle,worker,60,43,45,,,,,,,,,,123,Worker Canvas2D
+21,new,idle,worker,60,44,12,11.9,4.397,8.33,109.055,0.465,3.6,21.8,,,0,Worker Canvas2D
+22,old,idle,worker,60,44,39,,,,,,,,,,52,Worker Canvas2D
+23,old,idle,worker,60,45,46,,,,,,,,,,92,Worker Canvas2D
+24,new,idle,worker,60,45,14,11,12.018,16.012,117.397,2.187,7.7,40.5,,,0,Worker Canvas2D
+25,old,idle,desktop,60,42,,,,,,,,,,,,
+26,new,idle,desktop,60,42,14.3,12.2,12.322,12.93,114.563,1.271,3.042,19.564,,,0,
+27,new,idle,desktop,60,43,13.1,12.3,3.774,13.133,113.159,0.807,3.784,22.18,,,0,
+28,old,idle,desktop,60,43,,,,,,,,,,,,
+29,new,idle,desktop,60,44,15,12.5,3.204,7.227,107.7,0.845,1.585,12.149,,,0,
+30,old,idle,desktop,60,44,,,,,,,,,,,,
+31,old,idle,desktop,60,45,,,,,,,,,,,,
+32,new,idle,desktop,60,45,12.9,11.9,6.813,13.828,113.715,1.087,3.414,23.117,,,0,
+33,old,idle,web-rtc,60,42,52,,,,,,,,,6.431403205918619,0,video compositor
+34,new,idle,web-rtc,60,42,15,11.4,4.808,14.589,115.755,0.548,,,1.809,9.327599999999991,0,video compositor
+35,new,idle,web-rtc,60,43,12,10.8,7.75,20.429,123.237,1.172,,,1.866,8.398666666666665,0,video compositor
+36,old,idle,web-rtc,60,43,56,,,,,,,,,17.831559726962457,0,video compositor
+37,new,idle,web-rtc,60,44,13,11.8,4.442,9.707,116.351,0.337,,,2.254,7.173999999999997,0,video compositor
+38,old,idle,web-rtc,60,44,49,,,,,,,,,150.9456419656786,32,video compositor
+39,old,idle,web-rtc,60,45,52,,,,,,,,,17.826867346938773,0,video compositor
+40,new,idle,web-rtc,60,45,14,11.2,4.877,12.378,116.223,0.918,,,2.409,5.621000000000003,0,video compositor
+41,old,idle,desktop-rtc,60,42,,,,,,,,,,,,
+42,new,idle,desktop-rtc,60,42,14,12.5,6.07,12.206,119.69,1.219,2.328,19.214,,,0,
+43,new,idle,desktop-rtc,60,43,13,11.6,4.938,16.083,118.184,0.962,3.029,25.616,,,1,
+44,old,idle,desktop-rtc,60,43,,,,,,,,,,,,
+45,new,idle,desktop-rtc,60,44,12.9,12.3,5.004,11.596,110.709,0.576,3.239,15.169,,,0,
+46,old,idle,desktop-rtc,60,44,,,,,,,,,,,,
+47,old,idle,desktop-rtc,60,45,,,,,,,,,,,,
+48,new,idle,desktop-rtc,60,45,12,12.4,2.948,6.455,106.685,0.296,1.825,11.751,,,0,
+49,old,motion,web-auto,60,42,48,,,,,,,,,,136,Canvas2D (desynchronized)
+50,new,motion,web-auto,60,42,56.9,56.1,3.612,11.22,22.632,0.592,5.3,15.7,,,15,Worker Canvas2D
+51,new,motion,web-auto,60,43,50,45.7,6.626,17.045,27.376,0.859,18,19.3,,,23,Worker Canvas2D
+52,old,motion,web-auto,60,43,44,,,,,,,,,,82,Canvas2D (desynchronized)
+53,new,motion,web-auto,60,44,48,50.6,5.457,12.065,25.443,0.632,6.7,14.5,,,33,Worker Canvas2D
+54,old,motion,web-auto,60,44,58,,,,,,,,,,45,Canvas2D (desynchronized)
+55,old,motion,web-auto,60,45,56,,,,,,,,,,56,Canvas2D (desynchronized)
+56,new,motion,web-auto,60,45,49,51.2,5.827,11.468,23.934,0.643,6.2,17.5,,,17,Worker Canvas2D
+57,old,motion,web,60,42,55,,,,,,,,,,68,Canvas2D (desynchronized)
+58,new,motion,web,60,42,42.2,51.2,4.454,9.371,22.65,0.594,4.7,12,,,26,Canvas2D (desynchronized)
+59,new,motion,web,60,43,49,55.6,3.072,6.914,22.639,0.378,8.3,14.4,,,19,Canvas2D (desynchronized)
+60,old,motion,web,60,43,59,,,,,,,,,,96,Canvas2D (desynchronized)
+61,new,motion,web,60,44,48,51.4,5.288,11.025,24.941,0.542,10.3,15.8,,,41,Canvas2D (desynchronized)
+62,old,motion,web,60,44,55,,,,,,,,,,89,Canvas2D (desynchronized)
+63,old,motion,web,60,45,58,,,,,,,,,,131,Canvas2D (desynchronized)
+64,new,motion,web,60,45,38.6,51.5,8.06,19.049,27.995,0.98,42.9,25.3,,,43,Canvas2D (desynchronized)
+65,old,motion,desktop,60,42,,,,,,,,,,,,
+66,new,motion,desktop,60,42,59,59.1,2.148,5.068,19.617,0.159,1.103,7.509,,,1,
+67,new,motion,desktop,60,43,58.2,58.2,2.681,7.37,22.662,0.238,1.848,10.455,,,2,
+68,old,motion,desktop,60,43,,,,,,,,,,,,
+69,new,motion,desktop,60,44,58.2,58.8,1.836,7.089,21.836,0.27,1.413,8.967,,,1,
+70,old,motion,desktop,60,44,,,,,,,,,,,,
+71,old,motion,desktop,60,45,,,,,,,,,,,,
+72,new,motion,desktop,60,45,55.2,56.8,4.713,10.404,25.201,0.486,2.308,14.678,,,3,
+73,old,motion,web-rtc,60,42,56,,,,,,,,,11.162233142857142,0,video compositor
+74,new,motion,web-rtc,60,42,52.1,50.7,6.493,15.406,29.616,0.458,,,2.439,8.939821428571431,0,video compositor
+75,new,motion,web-rtc,60,43,55.4,50.1,5.737,15.941,26.84,0.66,,,3.449,9.047448275862074,0,video compositor
+76,old,motion,web-rtc,60,43,43,,,,,,,,,9.553032146957522,1,video compositor
+77,new,motion,web-rtc,60,44,51.1,49.1,6.325,14.856,28.621,0.371,,,2.99,10.00336842105264,0,video compositor
+78,old,motion,web-rtc,60,44,52,,,,,,,,,13.605180365296803,0,video compositor
+79,old,motion,web-rtc,60,45,51,,,,,,,,,7.9881363102232665,4,video compositor
+80,new,motion,web-rtc,60,45,55.1,49,6.895,17.296,28.896,0.588,,,3.048,13.924850000000003,0,video compositor
+81,old,motion,desktop-rtc,60,42,,,,,,,,,,,,
+82,new,motion,desktop-rtc,60,42,59,58.4,1.745,5.379,20.548,0.359,1.208,7.601,,,4,
+83,new,motion,desktop-rtc,60,43,59,58.7,2.007,6.634,20.745,0.372,1.542,11.398,,,2,
+84,old,motion,desktop-rtc,60,43,,,,,,,,,,,,
+85,new,motion,desktop-rtc,60,44,59.3,59,1.844,5.251,20.171,0.261,1.192,8.282,,,4,
+86,old,motion,desktop-rtc,60,44,,,,,,,,,,,,
+87,old,motion,desktop-rtc,60,45,,,,,,,,,,,,
+88,new,motion,desktop-rtc,60,45,59,59.4,2.413,6.495,21.04,0.303,1.319,8.266,,,1,
+89,old,motion,worker-choice,60,42,60,,,,,,,,,,61,Worker Canvas2D
+90,new,motion,worker-choice,60,42,60,58.3,2.193,5.385,20.293,0.346,3.1,14.1,,,8,Worker Canvas2D
+91,new,motion,worker-choice,60,43,59,55.7,2.916,7.15,20.901,0.395,3.5,13.2,,,19,Worker Canvas2D
+92,old,motion,worker-choice,60,43,57,,,,,,,,,,52,Worker Canvas2D
+93,new,motion,worker-choice,60,44,38,52.7,5.046,10.248,25.332,0.684,10.3,17.5,,,21,Worker Canvas2D
+94,old,motion,worker-choice,60,44,58,,,,,,,,,,39,Worker Canvas2D
+95,old,motion,worker-choice,60,45,60,,,,,,,,,,44,Worker Canvas2D
+96,new,motion,worker-choice,60,45,56,55.7,4.014,8.5,23.965,0.411,4.6,15.4,,,17,Worker Canvas2D
