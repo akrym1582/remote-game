@@ -132,6 +132,11 @@ def measure(client, run):
                 x.XFlush(d)
                 while bright() == before:
                     if app.poll() is not None or time.monotonic_ns() - start > 2e9:
+                        # Request the same numeric snapshot as at normal exit.
+                        # The timed-out input still fails the entire launch.
+                        if client == "web" and app.poll() is None and os.getenv("STAGES") == "1":
+                            app.send_signal(signal.SIGUSR2)
+                            select.select([app.stdout], [], [], 4)
                         raise RuntimeError(f"{client} no response at {i}")
                     time.sleep(.001)
                 ms = (time.monotonic_ns() - start) / 1e6

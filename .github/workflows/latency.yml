@@ -72,7 +72,7 @@ jobs:
         run: |
           profiles=(web-auto desktop)
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            profiles+=(web worker web-rtc desktop-rtc)
+            profiles+=(web worker-choice web-rtc desktop-rtc)
           fi
           export CHROMIUM=$(command -v google-chrome)
           python3 tests/test_latency_csv.py

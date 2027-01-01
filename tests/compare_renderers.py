@@ -25,7 +25,7 @@ def trial(host, choice, scene, seed, n, seconds):
     env = dict(os.environ, RTC="0", CHECK_WORKER_SOCKET="1", REQUIRE_WEBGPU="1",
                PAD="0", GPU="0", STAGES="1", SAMPLES=str(n), FPS="60", LATENCY_SEED=str(seed),
                RENDERER=choice, MOTION=str(int(scene == "motion")), SWITCH_RENDERER="0",
-               VISIBLE_SECONDS=str(seconds),
+               VISIBLE_SECONDS=str(seconds), TRACK_WORKER_FALLBACK="0",
                RG_TEST_HOST=str(host.resolve()), WEB_ONLY="1", DESKTOP_ONLY="0", RG_TEST_RELAY="0")
     run = subprocess.run([sys.executable, "tests/desktop_latency.py"], env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

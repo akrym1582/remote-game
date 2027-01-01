@@ -4,6 +4,9 @@ const fs = require("node:fs");
 (async () => {
   const browser = await chromium.launch({
     headless: false, executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+    // Playwright 1.66 adds this switch to both headed and headless Chromium.
+    // Also test unassisted startup on systems without a usable GPU.
+    ignoreDefaultArgs: process.env.NO_SWIFTSHADER_OPT_IN === "1" ? ["--enable-unsafe-swiftshader"] : undefined,
     // Optional software GPU test only, in a disposable browser on localhost.
     // Apply the same switches to every arm of a renderer comparison.
     args: ["--allow-loopback-in-peer-connection", "--window-position=0,0", "--window-size=1280,720",
@@ -60,8 +63,9 @@ const fs = require("node:fs");
 
     let previous = 0, generation, activeRenderer;
     async function verify(choice, switching = false) {
+      const trackFallback = process.env.TRACK_WORKER_FALLBACK === "1" && choice === "Worker";
       await page.getByTitle("統計").click();
-      await page.waitForFunction(({choice, mode, direct, turn, after, strictGPU, strictGL, noGL}) => {
+      await page.waitForFunction(({choice, mode, direct, turn, after, strictGPU, strictGL, noGL, trackFallback}) => {
         const pre = document.querySelector("pre");
         if (!pre) return false;
         const stats = JSON.parse(pre.textContent);
@@ -69,7 +73,8 @@ const fs = require("node:fs");
         if (mode === "RTC") return stats.renderer === "video compositor" && (!turn || stats.route === "TURN");
         if (direct && (!(stats.rendererVersion > after) ||
             stats.presentedVersion !== stats.rendererVersion)) return false;
-        if (choice === "Worker") return stats.renderer === "Worker Canvas2D" && (!direct || stats.videoReceive === "Worker");
+        if (choice === "Worker") return (stats.renderer === "Worker Canvas2D" && (!direct || stats.videoReceive === "Worker")) ||
+            (trackFallback && stats.renderer?.startsWith("Canvas2D"));
         if (choice === "自動") {
           // Older builds also used either Canvas2D path. Record the actual
           // renderer, and require the draw Worker when testing WebGL2 itself.
@@ -81,7 +86,7 @@ const fs = require("node:fs");
             (!strictGPU && /Canvas2D/.test(stats.renderer));
         if (choice === "WebGL2") return stats.renderer === "WebGL2 Worker";
         return stats.renderer?.startsWith("Canvas2D");
-      }, {choice, mode, direct: process.env.CHECK_WORKER_SOCKET === "1", turn:process.env.RG_TEST_RELAY === "1",
+      }, {choice, mode, trackFallback, direct: process.env.CHECK_WORKER_SOCKET === "1", turn:process.env.RG_TEST_RELAY === "1",
         after:switching ? previous : 0, strictGL:process.env.REQUIRE_WEBGL2 === "1", noGL:process.env.NO_WEBGL === "1",
         strictGPU:process.env.REQUIRE_WEBGPU === "1"}, {timeout:15000}).catch(async e=>{
         console.error(await page.evaluate(()=>{
@@ -92,13 +97,16 @@ const fs = require("node:fs");
       });
       const info = JSON.parse(await page.locator("pre").textContent());
       if (generation !== undefined && generation !== info.generation) throw Error("Stream restarted");
-      if (activeRenderer && !switching && activeRenderer !== info.renderer) throw Error("Renderer changed");
+      const fellBack = trackFallback && info.renderer.startsWith("Canvas2D");
+      if (activeRenderer && !switching && activeRenderer !== info.renderer && !fellBack)
+        throw Error("Renderer changed");
       activeRenderer = info.renderer;
       generation = info.generation;
       previous = info.rendererVersion;
       if(process.env.STAGES === "1")
-        console.error(JSON.stringify({route:info.route,renderer:info.renderer,receive:info.videoReceive,renderFPS:info.renderFPS,
+        console.error(JSON.stringify({route:info.route,renderer:info.renderer,fellBack,receive:info.videoReceive,renderFPS:info.renderFPS,
           meanRenderFPS:info.meanRenderFPS,backend:info.gpu,hostMs:info.hostMs,decodeP95:info.decodeP95Ms,drawP95:info.drawP95Ms,
+          decoderResets:info.decoderResets,queue:info.queue,armed:info.armed,
           rtcIntervalP95:info.rtcIntervalDecodeP95Ms,jitterBufferMs:info.jitterBufferMs,drops:info.drops}));
       await page.getByTitle("統計").click();
     }

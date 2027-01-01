@@ -46,3 +46,5 @@ for key, group in samples.items():
     print("|"+"|".join([*key, str(n), *changes, f"{100*(1-b[0]/a[0]):.1f}%"])+"|")
 if min(len(g["old"]) for g in samples.values()) < 100:
     print("\n少数標本のため動作確認用です。P95・P99 は参考値です。")
+if any(profile == "worker-choice" for _, profile, _ in samples):
+    print("\nworker-choice は Worker を選んだ場合の結果です。自動で Canvas2D に戻った起動は診断 CSV の renderer 欄で確認してください。")

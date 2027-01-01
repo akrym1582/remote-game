@@ -80,6 +80,52 @@ python3 tests/compare_latency.py \
 
 [設定と統計の見方](Realtime.md)。比較元は PR #10 の `24fb922` です。配布版 desktop.3 / linux.3 からの差とは異なります。
 
+### 新旧比較の測り方
+
+- Debian 13 x64 の同一仮想環境にホスト用と操作端末用の Xvfb を 1 つずつ起動しました。CPU は AMD EPYC 9V74、CPU 使用枠は 4 コア相当です。.NET SDK 10.0.404、Chromium 156.0.8078.79、Node.js 24.22.3、FFmpeg 7.1.5、Go 1.25.5 を使いました。物理 GPU は利用できません。
+- 1280×720、上限 60 fps、H.264、目標 4 Mbps 固定、音声なしです。XTest で端末に仮想キーを送る直前から、ホストの反応が端末側の座標 (400, 300) に現れるまでを単調時計で測りました。約 1 ms ごとに明暗を確認します。静止時は入力だけで背景が反転します。動作時は画面の 62.5% で模様を毎秒 60 回動かし、入力で中央の帯だけを反転します。
+- 各場面・方式を「旧・新・新・旧」「新・旧・旧・新」の順に起動します。各起動は準備 4 件、測定 50 件で、同一のシードごとに入力間隔を対応させています。待ち時間は 80～160 ms、シードは 42～45 です。各版 200 件をまとめて中央値、昇順 190 件目の P95、198 件目の P99 を計算します。同じ起動のサンプルは負荷の影響を共有します。
+- ブラウザの WebRTC は同じ環境の TURN/TCP を強制し、端末の統計でも経路を確認します。デスクトップの WebRTC は直接接続です。WSS は同一環境の HTTPS ホストへ直接つなぎます。App Service や外部ネットワークは通りません。デスクトップは CPU 復号と SDL2 を使います。
+- `web-auto` は WSS の描画方式を指定しない場合、`web` は通常の Canvas2D、`worker` は Worker Canvas2D、`desktop` はデスクトップ WSS、`web-rtc` と `desktop-rtc` は WebRTC です。診断 CSV は各起動の終了付近の統計です。旧版などで値を取れない項目は空欄にします。`readP95` は静止画面の変更待ちも含むため、入力への反応時間とは別に見ます。
+- `worker` では実際に Worker で描画できなかった起動はエラーにします。`worker-choice` では「Worker」を選んだ後、自動で通常の Canvas2D に戻った起動も含めます。診断 CSV が必須で、終了時に戻っていた場合は `renderer` 欄に `Canvas2D fallback` と記録します。描画方式を固定する比較ではこの値を混ぜません。
+
+### 新旧比較を再現する
+
+Linux で両方の版を別々のディレクトリに用意し、それぞれ `dotnet restore --locked-mode`、`./tools/Build-LinuxHost.sh`、`./tools/Build-Desktop.sh` を実行します。`artifacts/remote-game-linux-host.tar.gz` は各版の `artifacts/measure/` に展開してください。以下は比較元を隣の `baseline` ディレクトリに置き、比較先のルートから実行する例です。テスト用のポート 17443 を空け、ほかの負荷試験を止めます。
+
+```sh
+(cd src/Rtc && go build -o relay testdata/relay.go)
+export CHROMIUM=/usr/bin/chromium RTC_LOCAL_TEST=1
+python3 tests/compare_latency.py \
+  --old-host ../baseline/artifacts/measure/Host.dll \
+  --old-desktop ../baseline/artifacts/desktop/RemoteGame.Desktop.dll \
+  --new-host artifacts/measure/Host.dll \
+  --new-desktop artifacts/desktop/RemoteGame.Desktop.dll \
+  --samples 50 --rounds 2 --scenes idle motion \
+  --profiles web-auto web worker-choice desktop web-rtc desktop-rtc \
+  --diagnostics stages.csv > latency.csv
+python3 tests/latency_summary.py < latency.csv
+```
+
+新しい版の「自動」で必ず WebGL2 Worker が動くことを調べる場合は `--require-webgl2` を加えます。Canvas2D へ切り替わった場合は測定を停止します。診断ファイル名には未使用の名前を指定します。GitHub Actions の Latency comparison も同じスクリプトを使います。PR 用の少数標本は動作確認に使います。
+
+Playwright 1.66 は画面を表示する Chromium でも SwiftShader による WebGL を許可します。WebGPU 用の追加オプションを付けない場合も、市販 PC のブラウザと同じ条件ではありません。`NO_SWIFTSHADER_OPT_IN=1` を付けると、テスト起動時のこの指定を外して自動選択の結果を確認できます。普段のブラウザにテスト用のオプションを付ける必要はありません。
+
+### 実際に見える更新間隔を調べる
+
+動く画面の入力測定が終わった後、キーを送らずに別の 8 秒間を観測します。端末の仮想画面で 2 色の境界を含む 208 画素の横一列を約 2 ms 間隔で確認し、前回の更新から 4 画素以上で明暗が変わった時刻の差を記録します。保存するのは時間と方式などの集計用データだけです。確認の合間に複数の変化が起きると一部を数えられません。
+
+```sh
+CHROMIUM=/usr/bin/chromium python3 tests/compare_renderers.py \
+  --host artifacts/measure/Host.dll --samples 25 --scenes idle motion \
+  --renderers Canvas2D Worker WebGL2 --intervals intervals.csv --seconds 8 > renderers.csv
+python3 tests/interval_summary.py < intervals.csv
+```
+
+3 方式を全 6 通りの順で起動します。入力遅延は各場面・各方式 150 回です。1 秒あたりの画面変化は起動ごとに観測した変化の数を観測秒数で割り、各起動の中央値を使います。間隔の P95、P99 は全起動の更新間隔から計算します。実際の観測間隔のばらつきは `pollP99Ms` で確認できます。
+
+### 初回試作の結果
+
 [初回試作の全 2,000 件](results/realtime-trial.csv)。旧・新・新・旧の 4 起動、1 起動 50 回、各条件・各版 100 回です。720p60、WSS の通常 Canvas2D を固定した場合、静止画面で中央値 48.90 → 34.99 ms、動きのある画面で 43.71 → 45.54 ms でした。WebRTC デスクトップの静止時 P95 は 69.08 → 78.78 ms と悪化したため、WebRTC の画面取得間隔と RTP の時刻制御を変更しました。初回の数値にはこれらの変更や Worker 既定化は含まれません。
 
 ### 同じ配信で WSS 描画だけを変更した比較
