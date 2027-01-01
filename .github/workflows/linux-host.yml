@@ -72,6 +72,8 @@ jobs:
           export RG_TEST_HOST="$RUNNER_TEMP/host/Host.dll"
           export CHROMIUM=$(command -v google-chrome)
           SAMPLES=3 python3 tests/desktop_latency.py
+          (cd src/Rtc && go build -o ../Desktop/bin/Release/net10.0/receiver ./cmd/receiver)
+          RTC_LOCAL_TEST=1 DESKTOP_ONLY=1 RTC=1 GPU=1 SAMPLES=3 python3 tests/desktop_latency.py
       - name: Verify and checksum the archive
         working-directory: artifacts
         run: |
@@ -81,13 +83,16 @@ jobs:
           grep -Fx './Host.dll' linux-host-files.txt
           grep -Fx './Run-LinuxHost.sh' linux-host-files.txt
           grep -Fx './wwwroot/index.html' linux-host-files.txt
-          sha256sum remote-game-linux-host.tar.gz > SHA256SUMS.txt
+          (cd "$RUNNER_TEMP/host" && zip -qr "$GITHUB_WORKSPACE/artifacts/remote-game-web.zip" wwwroot LICENSE THIRD_PARTY_NOTICES.md LinuxHost.md)
+          unzip -t remote-game-web.zip
+          sha256sum remote-game-linux-host.tar.gz remote-game-web.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: remote-game-linux-host
           if-no-files-found: error
           path: |
             artifacts/remote-game-linux-host.tar.gz
+            artifacts/remote-game-web.zip
             artifacts/SHA256SUMS.txt
   release:
     needs: smoke
@@ -113,7 +118,7 @@ jobs:
             exit 1
           fi
           sha256sum --check SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" remote-game-linux-host.tar.gz SHA256SUMS.txt \
+          gh release create "$RELEASE_TAG" remote-game-linux-host.tar.gz remote-game-web.zip SHA256SUMS.txt \
             --verify-tag --prerelease --latest=false \
-            --title "Remote Game $RELEASE_TAG (Linux X11 / Wayland)" \
-            --notes "Linux X11 / Wayland 検証版。[導入手順](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/LinuxHost.md) を参照してください。"
+            --title "Remote Game $RELEASE_TAG (Web / Linux X11 / Wayland)" \
+            --notes "低遅延描画とマウス送信を改善。新規導入は Linux ホスト一式、既存ホストの Web 更新には remote-game-web.zip を選択してください。[導入手順](https://github.com/$GH_REPO/blob/$RELEASE_TAG/docs/LinuxHost.md) を参照してください。"

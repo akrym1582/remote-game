@@ -77,3 +77,7 @@ SDL2 と FFmpeg を使う WSS/H.264、Opus、キーボードとマウスの試�
 ## ブラウザー版の低遅延描画
 
 WSS の低遅延・自動設定では Canvas2D で非同期描画を要求。マウス移動は WSS・RTC とも低遅延モードで最初のイベントを即送信し、連続入力をまとめる。仮想 Chromium で 720p60 のキー入力から表示までの中央値は 121.3 ms から 40.9 ms。[測定条件・全結果](Benchmark.md)。Web 単体テスト 6 件と Playwright 6 件成功、H.265 は 2 件スキップ。実機未検証。
+
+## デスクトップの WebRTC と NVDEC
+
+Pion の受信子プロセス、H.264 再構成、Opus、受信完了通知、NVDEC と CPU への初期化時フォールバックを追加。Linux Xvfb の CPU 復号で 720p60 の中央値は旧版 WSS 30.7 ms、新版 WSS 20.8 ms、WebRTC 21.3 ms。[試験条件](Desktop.md)。GPU 実機、Windows 実行、WAN での検証は未実施。

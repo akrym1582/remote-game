@@ -5,7 +5,7 @@
 ## 起動する
 
 1. ホストを起動し、操作側のブラウザで HTTPS の接続先が証明書の警告なしで開くことを確認します。ブラウザで接続済みなら切断します。操作できるのは同時に 1 人です。
-2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.1) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
+2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.2) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
 3. 操作側に [.NET 10 Runtime x64](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) と次のライブラリを入れます。
    - Ubuntu 24.04 / Debian 13 は端末で `sudo apt install libsdl2-2.0-0 ffmpeg` を実行します。
    - Windows は [SDL2 の win32-x64 ZIP](https://github.com/libsdl-org/SDL/releases?q=SDL2) の `SDL2.dll` と [FFmpeg x64 shared 版](https://ffmpeg.org/download.html#build-windows) の bin 内の DLL 一式を展開先の `RemoteGame.Desktop.dll` と同じ場所に置きます。FFmpeg は 6〜8 系が対象です。
@@ -19,7 +19,20 @@ dotnet RemoteGame.Desktop.dll https://game.example.com:7443
 
 標準は 720p・30 fps、目標 4 Mbps 固定、先頭ディスプレイです。60 fps は `--60fps`、1080p は `--1080p`、音声デバイスがない場合は `--mute` を末尾に追加します。各オプションは併用できます。
 
-HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。WebRTC、Entra ID ログイン、相対マウス、ゲームパッド、自動再接続は未対応です。切れた場合は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
+HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。Entra ID ログイン、相対マウス、ゲームパッド、自動再接続は未対応です。切れた場合は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
+
+## WebRTC と NVIDIA GPU を試す
+
+初版 v0.1.0-desktop.1 は WSS と CPU 専用です。新しい ZIP（receiver と receiver.exe を同梱）で試してください。Linux で実行権限が外れているときは展開先で `chmod +x receiver` を実行します。
+
+```sh
+dotnet RemoteGame.Desktop.dll https://game.example.com:7443 --60fps --rtc --gpu
+```
+
+- `--rtc` で映像と音声を Pion の WebRTC で受信します。認証とキー・マウス操作には HTTPS/WSS を使います。ホストへの UDP 50000〜50049 または利用可能な TURN 経路が必要です。接続できない場合はこのオプションを外して WSS に戻します。
+- `--gpu` は NVIDIA NVDEC 対応 GPU とドライバー、h264_cuvid を含む FFmpeg shared、SDL 2.0.16 以降が対象です。起動時に H.264 NVDEC と表示されたらデコーダーの初期化に成功しています。初期化できない場合は CPU に戻ります。映像受信後にエラーが出る場合はオプションを外して再起動してください。NV12 の表示にはシステムメモリを経由します。Intel / AMD の GPU デコードは未対応です。
+- どちらも個別に指定できます。既定は WSS と CPU です。
+- ビルドする場合は Linux で .NET 10 SDK と Go 1.25.5 を用意し、ルートで `dotnet restore --locked-mode` の後に `./tools/Build-Desktop.sh` を実行します。成果物は artifacts/desktop に出力されます。
 
 ## 仮想環境での遅延比較
 
@@ -42,7 +55,7 @@ XTest で端末にキーを送り、ホスト側で押下を受けて背景の�
 
 ## 開発者向けの再測定
 
-Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.1) から取得できます。ポート 17443 を空けてください。
+Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.2) から取得できます。ポート 17443 を空けてください。
 
 ```sh
 mkdir -p artifacts/bench-host
@@ -70,4 +83,22 @@ FPS=60 python3 tests/desktop_latency.py > artifacts/60.csv
 
 ```sh
 DESKTOP_ONLY=1 SAMPLES=50 FPS=60 RG_TEST_DESKTOP=/path/to/RemoteGame.Desktop.dll python3 tests/desktop_latency.py
+```
+
+## WebRTC と受信待ちの変更後の比較
+
+720p、60 fps、H.264、4 Mbps、音声なし、CPU 復号。上記の同一マシン上の Xvfb で旧版 WSS → 新版 WSS → 新版 RTC → 新版 RTC → 新版 WSS → 旧版 WSS の順に各回 25 件ずつ測定しました。[全 150 件](results/desktop-rtc.csv)
+
+|条件|中央値|P95|最大|
+|---|---:|---:|---:|
+|初版 WSS|30.7 ms|67.5 ms|82.4 ms|
+|新版 WSS|20.8 ms|35.8 ms|44.6 ms|
+|新版 WebRTC|21.3 ms|34.7 ms|37.4 ms|
+
+受信完了イベントで描画待ちを解除します。試作段階で Task.Wait を使った別試験では旧版 20.5 ms、新版 WSS 26.9 ms、WebRTC 35.8 ms だったため、この実装は採用しませんでした。旧版自体の測定値にも幅があり、新版同士の差は画素の確認間隔程度です。GPU がなく NVDEC の性能は未測定です。測定後に WebRTC の欠損時に次の IDR まで待つ処理を追加しました。
+
+再現する場合は上のホスト設定に加え、各版の DLL を RG_TEST_DESKTOP に指定し、次のように実行します。WSS の場合は RTC=0 にします。
+
+```sh
+RTC_LOCAL_TEST=1 DESKTOP_ONLY=1 RTC=1 FPS=60 SAMPLES=25 python3 tests/desktop_latency.py
 ```

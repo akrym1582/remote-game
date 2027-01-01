@@ -28,7 +28,7 @@ jobs:
       - run: dotnet build --no-restore
       - run: dotnet test --no-build
       - if: runner.os == 'Linux'
-        run: dotnet publish src/Desktop -c Release --no-restore -p:UseAppHost=false -o artifacts/desktop
+        run: ./tools/Build-Desktop.sh
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:

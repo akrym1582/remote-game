@@ -8,9 +8,9 @@ using static Native;
 
 if (args.Length == 0 || !Uri.TryCreate(args[0], UriKind.Absolute, out var host) ||
     host.Scheme != "https" || host.UserInfo != "" || host.PathAndQuery != "/" || host.Fragment != "" ||
-    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps")))
+    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps" or "--rtc" or "--gpu")))
 {
-    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps]");
+    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps] [--rtc] [--gpu]");
     return 2;
 }
 int height = args.Contains("--1080p") ? 1080 : 720, width = height * 16 / 9;
@@ -33,21 +33,44 @@ try
     loggedIn = true;
     bool sound = !args.Contains("--mute") && (!login.TryGetProperty("linuxHost", out var linux)
         || !linux.GetBoolean() || login.GetProperty("linuxAudio").GetBoolean());
-    player.Start(sound);
-    var start = Post("start", new { mode = "WSS", codec = "H264", height, fps, min = 2,
+    player.Start(sound, args.Contains("--gpu"));
+    using var rtc = args.Contains("--rtc") ? new Receiver() : null;
+    byte[]? offer = null;
+    if (rtc != null)
+    {
+        rtc.Write(new { ice = login.GetProperty("ice"), audio = sound });
+        offer = rtc.Offer(stop.Token).GetAwaiter().GetResult();
+    }
+    var start = Post("start", new { mode = rtc == null ? "WSS" : "RTC", codec = "H264", height, fps, min = 2,
         target = 4, max = 6, auto = false, audio = sound, display = 0 });
     int generation = start.GetProperty("generation").GetInt32();
     var tickets = start.GetProperty("tickets");
     Task Connect(ClientWebSocket socket, string role) => Open(socket, role, tickets.GetProperty(role).GetString()!);
-    Task.WhenAll(Connect(control, "control"), Connect(video, "video"),
+    if (offer != null)
+    {
+        Connect(control, "control").GetAwaiter().GetResult();
+        Send(offer, WebSocketMessageType.Text);
+    }
+    else Task.WhenAll(Connect(control, "control"), Connect(video, "video"),
         sound ? Connect(audio, "audio") : Task.CompletedTask).GetAwaiter().GetResult();
 
     var picture = new byte[4194304 + 28];
     var spare = new byte[picture.Length];
     var samples = new byte[4096 + 28];
     var messages = new byte[65536];
-    var nextVideo = Receive(video, picture);
-    var nextAudio = sound ? Receive(audio, samples) : null;
+    using var arrival = new AutoResetEvent(false);
+    Task<int> Media(byte[] data)
+    {
+        var read = rtc?.Read(data, generation, stop.Token) ?? Receive(video, data);
+        if (!read.IsCompleted)
+            _ = read.ContinueWith(_ =>
+            {
+                try { arrival.Set(); } catch (ObjectDisposedException) { }
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return read;
+    }
+    var nextVideo = Media(picture);
+    var nextAudio = sound && rtc == null ? Receive(audio, samples) : null;
     var nextMessage = Receive(control, messages);
     long ping = 0, heartbeat = 0, lastFrame = Environment.TickCount64;
     Event? motion = null;
@@ -60,6 +83,7 @@ try
         {
             var msg = JsonSerializer.Deserialize<JsonElement>(messages.AsSpan(0, nextMessage.GetAwaiter().GetResult()));
             if (msg.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
+            if (msg.TryGetProperty("answer", out var answer)) rtc?.Write(answer);
             if (msg.TryGetProperty("ready", out var state)) ready = state.GetBoolean();
             nextMessage = Receive(control, messages);
         }
@@ -119,9 +143,12 @@ try
         bool present = false;
         for (int i = 0; i < 4 && nextVideo.IsCompleted; i++)
         {
-            int length = Payload(picture, nextVideo.GetAwaiter().GetResult(), 1, generation);
-            nextVideo = Receive(video, spare);
-            present |= player.Decode(picture, length);
+            int size = nextVideo.GetAwaiter().GetResult();
+            bool isAudio = rtc != null && sound && picture[1] == 2;
+            int length = Payload(picture, size, isAudio ? (byte)2 : (byte)1, generation);
+            nextVideo = Media(spare);
+            if (isAudio) player.Audio(picture, length);
+            else present |= player.Decode(picture, length);
             (picture, spare) = (spare, picture);
         }
         if (present)
@@ -131,10 +158,11 @@ try
             lastFrame = now;
         }
         if (!nextVideo.IsCompleted && !nextMessage.IsCompleted && nextAudio?.IsCompleted != true)
-            Thread.Sleep(1);
+            arrival.WaitOne(1);
     }
     return 0;
 }
+catch (Exception) when (stop.IsCancellationRequested) { return 0; }
 catch (Exception ex)
 {
     Console.Error.WriteLine(ex.Message);

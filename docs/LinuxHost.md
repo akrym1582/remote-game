@@ -1,5 +1,8 @@
 # Linux 配信ホスト（X11 / Wayland 検証版）
 
+
+[配布ページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.2) の Assets から、新規導入はブラウザー版を含む `remote-game-linux-host.tar.gz` を選びます。既存 Linux ホストの画面だけ更新する場合は `remote-game-web.zip` を展開し、ホストを停止して元の wwwroot を別の場所に退避し、展開した wwwroot に差し替えます。再起動後にブラウザーを再読み込みしてください。
+
 X11 または Wayland の画面、システム音声、キーボード・マウス操作をブラウザーで使えます。映像は CPU で H.264 にエンコードし、音声は Opus に変換します。接続は HTTPS と WSS を使い、WebRTC でも映像・音声とパッド入力を送れます。
 
 | 項目 | 対応範囲 |
