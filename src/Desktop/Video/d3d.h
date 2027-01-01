@@ -1,7 +1,7 @@
 #pragma once
 #include <array>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_5.h>
 #include <wrl/client.h>
 extern "C" {
 #include <libavutil/hwcontext_d3d11va.h>
@@ -12,7 +12,7 @@ struct Presenter {
   static constexpr auto type = AV_HWDEVICE_TYPE_D3D11VA;
   static constexpr auto format = AV_PIX_FMT_D3D11;
   HWND window{};
-  bool vsync{};
+  bool vsync{}, tearing{};
   ComPtr<ID3D11VideoDevice> device;
   ComPtr<ID3D11VideoContext> context;
   ComPtr<IDXGISwapChain1> swap;
@@ -46,6 +46,14 @@ struct Presenter {
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.SampleDesc.Count = 1;
     desc.BufferCount = 2;
+    wchar_t flag[2]{};
+    ComPtr<IDXGIFactory5> modern;
+    BOOL supported = FALSE;
+    tearing = !sync && GetEnvironmentVariableW(L"RG_ALLOW_TEARING", flag, 2) == 1 &&
+        flag[0] == L'1' && SUCCEEDED(factory.As(&modern)) &&
+        SUCCEEDED(modern->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+            &supported, sizeof(supported))) && supported;
+    if (tearing) desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     require(SUCCEEDED(factory->CreateSwapChainForHwnd(
         d->device, window, &desc, nullptr, nullptr, &swap)));
@@ -64,7 +72,7 @@ struct Presenter {
     inputs = {};
     output.Reset();
     if (width != w || height != h)
-      require(SUCCEEDED(swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)));
+      require(SUCCEEDED(swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0)));
     w = width;
     h = height;
     srcW = sw;
@@ -136,6 +144,6 @@ struct Presenter {
     stream.pInputSurface = input;
     require(SUCCEEDED(context->VideoProcessorBlt(
         processor.Get(), output.Get(), 0, 1, &stream)));
-    require(SUCCEEDED(swap->Present(vsync ? 1 : 0, 0)));
+    require(SUCCEEDED(swap->Present(vsync ? 1 : 0, tearing ? DXGI_PRESENT_ALLOW_TEARING : 0)));
   }
 };

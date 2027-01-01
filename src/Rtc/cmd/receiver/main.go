@@ -46,6 +46,8 @@ func hasIDR(frame []byte) bool {
 	return false
 }
 
+func latePacket(previous, next uint16) bool { return int16(next-previous) <= 0 }
+
 func receive(pc *webrtc.PeerConnection, t *webrtc.TrackRemote) {
 	video := t.Kind() == webrtc.RTPCodecTypeVideo
 	var frame []byte
@@ -65,6 +67,10 @@ func receive(pc *webrtc.PeerConnection, t *webrtc.TrackRemote) {
 			if len(p.Payload) > 0 && len(p.Payload) <= 4096 {
 				write(2, p.Payload)
 			}
+			continue
+		}
+		// Do not treat late retransmissions as gaps in the next frame.
+		if !first && latePacket(seq, p.SequenceNumber) {
 			continue
 		}
 		if first || timestamp != p.Timestamp {
@@ -97,7 +103,7 @@ func receive(pc *webrtc.PeerConnection, t *webrtc.TrackRemote) {
 		if waiting && p.Marker && !broken && hasIDR(frame) {
 			waiting = false
 		}
-		if waiting && p.Marker && time.Since(lastPLI) > 250*time.Millisecond {
+		if waiting && (broken || p.Marker) && time.Since(lastPLI) > 90*time.Millisecond {
 			lastPLI = time.Now()
 			_ = pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(t.SSRC())}})
 		}
@@ -120,6 +126,8 @@ func main() {
 	}
 	check(in.Decode(&cfg))
 	var engine webrtc.SettingEngine
+	engine.SetSrflxAcceptanceMinWait(150 * time.Millisecond)
+	engine.SetPrflxAcceptanceMinWait(300 * time.Millisecond)
 	engine.SetIncludeLoopbackCandidate(os.Getenv("RTC_LOCAL_TEST") == "1")
 	pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(engine)).NewPeerConnection(webrtc.Configuration{ICEServers: cfg.Ice})
 	check(err)

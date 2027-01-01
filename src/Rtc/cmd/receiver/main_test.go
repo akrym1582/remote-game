@@ -23,3 +23,16 @@ func TestFragmentedIDR(t *testing.T) {
 		}
 	}
 }
+
+func TestLatePacket(t *testing.T) {
+	for _, c := range []struct {
+		previous, next uint16
+		late           bool
+	}{
+		{4, 4, true}, {4, 3, true}, {65535, 0, false}, {1, 65535, true}, {1, 3, false},
+	} {
+		if latePacket(c.previous, c.next) != c.late {
+			t.Errorf("unexpected order: %v", c)
+		}
+	}
+}

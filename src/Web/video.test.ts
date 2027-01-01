@@ -62,6 +62,11 @@ test("preserves the initial GOP while configuring, skips dependent pictures afte
       decoderHint: "no-preference",
     });
     expect(fail).not.toHaveBeenCalled();
+    // A decoder accepting packets without emitting frames must also recover.
+    request.mockClear();
+    for (let i = 6; i <= 12; i++) path.push(frame(false, i), 1);
+    expect(request).toHaveBeenCalled();
+    expect(path.stats().decoderResets).toBe(2);
     path.push(frame(false, 6), 2);
     expect(fail).toHaveBeenCalledOnce();
   } finally {

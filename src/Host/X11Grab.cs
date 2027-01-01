@@ -23,12 +23,12 @@ sealed class X11Grab : IDisposable
         process.BeginErrorReadLine();
     }
 
-    public async ValueTask<(Memory<byte> Packet, bool Key)> Next(Settings s, bool key, CancellationToken token)
+    public async ValueTask<(Memory<byte> Packet, bool Key)> Next(Settings s, bool key, bool interactive, CancellationToken token)
     {
         WriteInt32LittleEndian(header, s.Height);
         WriteInt32LittleEndian(header.AsSpan(4), s.Fps);
         WriteInt32LittleEndian(header.AsSpan(8), s.Target);
-        WriteInt32LittleEndian(header.AsSpan(12), key ? 1 : 0);
+        WriteInt32LittleEndian(header.AsSpan(12), key ? 1 : interactive ? 2 : 0);
         await process.StandardInput.BaseStream.WriteAsync(header, token);
         var output = process.StandardOutput.BaseStream;
         await output.ReadExactlyAsync(header, token);

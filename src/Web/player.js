@@ -14,7 +14,8 @@ class Player extends AudioWorkletProcessor {
       const size = e.data[0].length;
       // Bound by audio duration rather than packet count. Legacy hosts
       // send 20 ms and low-latency hosts send 10 ms.
-      const limit = Math.max(1, Math.floor((this.stable ? 4800 : 1920) / size));
+      const samples = this.stable ? 4800 : currentTime - this.lastGap >= 5 ? 1440 : 1920;
+      const limit = Math.max(1, Math.floor(samples / size));
       this.start = Math.min(this.start, limit);
       while (frames.length >= limit) {
         frames.shift();

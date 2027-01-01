@@ -23,14 +23,14 @@ function release() {
 }
 function request() {
   const now = performance.now();
-  if (now - lastKey < 200) return;
+  if (now - lastKey < 100) return;
   lastKey = now;
   self.postMessage({ key: true });
 }
 function receive(buffer: ArrayBuffer, generation: number) {
   if (relay) {
     if (
-      awaitingMain >= 3 ||
+      awaitingMain >= 2 ||
       (awaitKey && new Uint8Array(buffer, 0, Math.min(3, buffer.byteLength))[2] !== 1)
     ) {
       awaitKey = true;

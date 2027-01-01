@@ -50,7 +50,7 @@ test("low latency sends leading motion immediately and cancels trailing motion o
     move(80);
     move(160);
     expect(sent.map((p) => p[1])).toEqual([1, 6]);
-    vi.advanceTimersByTime(5);
+    vi.advanceTimersByTime(4);
     expect(new DataView(sent[2].buffer).getUint16(3, true)).toBe(65535);
     move(40);
     input.release();
@@ -143,7 +143,7 @@ test("pad polls without animation frames and stops rumble on blur", () => {
   try {
     input.arm();
     pad.buttons[0].value = 1;
-    vi.advanceTimersByTime(5);
+    vi.advanceTimersByTime(4);
     expect(sent.at(-1)?.[13]).toBe(1);
     input.rumble(255);
     expect(playEffect).toHaveBeenCalledWith("dual-rumble", {

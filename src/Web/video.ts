@@ -86,7 +86,8 @@ export class VideoPath {
       const queue = this.decoder?.decodeQueueSize ?? 0;
       this.highWater = Math.max(this.highWater, queue);
       // A hardware decoder can consume all pending input yet stall on output.
-      if (queue > this.limit || this.submitted.size > this.limit + 6) this.reset();
+      if (queue > this.limit || this.submitted.size > this.limit + (this.s.stable ? 6 : 2))
+        this.reset();
       if (this.decoder) return this.submit(chunk);
       if (chunk.type === "key") this.waiting = [];
       else if (!this.waiting.length || this.waiting.length >= this.limit) {

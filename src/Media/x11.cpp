@@ -40,6 +40,7 @@ struct Grab {
   Damage changes{};
   int damageEvent{}, cursorEvent{}, mouseX = -1, mouseY = -1;
   Clock::time_point last{};
+  microseconds advance{};
   ~Grab() {
     if (image) {
       image->data = nullptr;
@@ -80,9 +81,13 @@ struct Grab {
     XSync(display, False);
   }
 
-  void pace(int fps, bool idle) {
+  void pace(int fps, bool idle, bool interactive) {
     if (last == Clock::time_point{}) return;
     auto period = microseconds(1000000 / fps);
+    // Borrow at most a quarter period. Repay it when input subsides.
+    auto next = interactive && fps <= 60 ? period / 4 : microseconds{};
+    period += advance - next;
+    advance = next;
     std::this_thread::sleep_until(last + period);
     if (!idle) return;
     // XDamage wakes on the next redraw. Pointer motion may leave pixels clean.
@@ -198,7 +203,7 @@ int main() {
       auto [h, fps, rate, flags] = request;
       require((h == 540 || h == 720 || h == 1080) &&
               (fps == 30 || fps == 60 || fps == 90 || fps == 120) &&
-              rate >= 2 && rate <= 30 && flags <= 1);
+              rate >= 2 && rate <= 30 && flags <= 2);
       if (!encoder || encoder->ctx->height != int(h) ||
           encoder->ctx->framerate.num != int(fps) ||
           encoder->ctx->bit_rate != rate * 1000000) {
@@ -206,7 +211,7 @@ int main() {
         encoder->open(*grab.image, h, fps, rate);
         flags |= 1;
       }
-      grab.pace(fps, !(flags & 1));
+      grab.pace(fps, !(flags & 1), flags & 2);
       grab.read();
       auto start = Clock::now();
       encoder->encode(*grab.image, flags & 1);

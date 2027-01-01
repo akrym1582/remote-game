@@ -3,7 +3,7 @@ const ts = require("../src/Web/node_modules/typescript");
 const {chromium} = require("../src/Web/node_modules/playwright");
 const {execFileSync} = require("node:child_process");
 const path = "src/Web/input.ts";
-const baseline = execFileSync("git", ["show", "a948aa6:" + path], {encoding:"utf8"});
+const baseline = execFileSync("git", ["show", "6aa82fe:" + path], {encoding:"utf8"});
 const current = require("node:fs").readFileSync(path, "utf8");
 
 (async () => {
@@ -48,7 +48,7 @@ const current = require("node:fs").readFileSync(path, "utf8");
         c.close();
         return result;
       });
-      times.forEach((t,i)=>console.log([old?"raf":"5ms",run+1,i+1,t.toFixed(3)].join(",")));
+      times.forEach((t,i)=>console.log([old?"5ms":"4ms",run+1,i+1,t.toFixed(3)].join(",")));
       await page.close();
     }
   } finally { await browser.close(); }

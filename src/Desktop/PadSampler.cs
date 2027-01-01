@@ -28,7 +28,7 @@ sealed class PadSampler : IDisposable
                     try { Poll(Environment.TickCount64); }
                     catch (IOException) { return; } // The socket was aborted.
                 }
-                Monitor.Wait(gate, armed ? 5 : Timeout.Infinite);
+                Monitor.Wait(gate, armed ? 4 : Timeout.Infinite);
             }
         }
     }
