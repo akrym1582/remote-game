@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using NAudio.Wave;
+using NAudio.CoreAudioApi;
 using Concentus;
 using Concentus.Enums;
 
@@ -11,7 +12,10 @@ public sealed class Capture : IDisposable
     [DllImport("RemoteMedia")] static extern nint Description(nint handle);
     public string Device => Marshal.PtrToStringUni(Description(handle)) ?? "N/A";
     readonly nint handle;
-    readonly byte[] buffer = new byte[Wire.HeaderSize + 4194304];
+    byte[] buffer = new byte[Wire.HeaderSize + 4194304], spare = new byte[Wire.HeaderSize + 4194304];
+    [DllImport("RemoteMedia")] static extern void Timing(nint handle, out double grab, out double encode);
+    public double CaptureMs { get; private set; }
+    public double EncodeMs { get; private set; }
     public bool Key
     {
         get; private set;
@@ -26,12 +30,16 @@ public sealed class Capture : IDisposable
     }
     public byte[] Next(bool force, int rate) => NextPacket(force, rate)[Wire.HeaderSize..].ToArray();
 
-    // Leave space for the wire header. The sender finishes before the next native read.
+    // Alternate slots. One packet can still be in transit during the next read.
     internal Memory<byte> NextPacket(bool force, int rate)
     {
+        (buffer, spare) = (spare, buffer);
         int size = Read(handle, ref buffer[Wire.HeaderSize], buffer.Length - Wire.HeaderSize, force ? 1 : 0, rate, out int key);
         if (size < 0)
             throw new IOException("desktop");
+        Timing(handle, out var grab, out var encode);
+        CaptureMs = grab;
+        EncodeMs = encode;
         Key = key != 0;
         return buffer.AsMemory(0, Wire.HeaderSize + size);
     }
@@ -39,29 +47,41 @@ public sealed class Capture : IDisposable
 }
 static class Audio
 {
-    public static async Task Pump(Func<Memory<byte>, Task> send, CancellationToken ct)
+    sealed class FastLoopback(MMDevice device) : WasapiCapture(device, true, 20)
     {
-        using var source = new WasapiLoopbackCapture();
+        protected override AudioClientStreamFlags GetAudioClientStreamFlags() =>
+            base.GetAudioClientStreamFlags() | AudioClientStreamFlags.Loopback;
+    }
+
+    public static async Task Pump(Func<Memory<byte>, Task> send, int duration, CancellationToken ct)
+    {
+        using var device = WasapiLoopbackCapture.GetDefaultLoopbackCaptureDevice();
+        using WasapiCapture source = duration == 10 ? new FastLoopback(device) : new WasapiLoopbackCapture(device);
         var ring = new BufferedWaveProvider(source.WaveFormat) { BufferDuration = TimeSpan.FromMilliseconds(150), DiscardOnBufferOverflow = true };
-        source.DataAvailable += (_, e) => ring.AddSamples(e.Buffer, 0, e.BytesRecorded);
+        source.DataAvailable += (_, e) =>
+        {
+            if (ring.BufferedDuration.TotalMilliseconds > 4 * duration) ring.ClearBuffer();
+            ring.AddSamples(e.Buffer, 0, e.BytesRecorded);
+        };
         var input = ring.ToSampleProvider();
         if (input.WaveFormat.Channels == 1)
             input = input.ToStereo();
         if (input.WaveFormat.Channels != 2)
             throw new NotSupportedException();
-        var samples = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(input, 48000);
+        var samples = input.WaveFormat.SampleRate == 48000 ? input :
+            new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(input, 48000);
         using var encoder = OpusCodecFactory.CreateEncoder(48000, 2, OpusApplication.OPUS_APPLICATION_RESTRICTED_LOWDELAY);
         encoder.Bitrate = 96000;
-        var pcm = new float[1920];
+        var pcm = new float[duration * 96];
         var dst = new byte[Wire.HeaderSize + 4000];
         source.StartRecording();
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(duration));
         while (await timer.WaitForNextTickAsync(ct))
         {
             if (source.CaptureState == NAudio.CoreAudioApi.CaptureState.Stopped)
                 throw new IOException();
             samples.Read(pcm, 0, pcm.Length);
-            int n = encoder.Encode(pcm, 960, dst.AsSpan(Wire.HeaderSize), 4000);
+            int n = encoder.Encode(pcm, duration * 48, dst.AsSpan(Wire.HeaderSize), 4000);
             await send(dst.AsMemory(0, Wire.HeaderSize + n));
         }
     }

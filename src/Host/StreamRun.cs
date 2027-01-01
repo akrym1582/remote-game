@@ -15,11 +15,11 @@ sealed class StreamRun(Settings s, int generation)
     readonly TaskCompletionSource<WebSocket> video = new(TaskCreationOptions.RunContinuationsAsynchronously), audio = new(TaskCreationOptions.RunContinuationsAsynchronously);
     readonly SemaphoreSlim ipc = new(1), controlWrite = new(1);
     readonly Stopwatch clock = new();
-    readonly Quality quality = new(s);
-    int force = 1, rumble;
+    readonly Quality quality = new(LinuxHost.UsesPortal ? s with { AdaptiveResolution = false } : s);
+    int force = 1, rumble, rtcLoss, rtcJitter;
     volatile bool streaming;
     long sent;
-    double encode, wait;
+    double encode = -1, wait;
     string gpu = "N/A";
     Broker? input;
     IDesktopInput? linux;
@@ -187,6 +187,11 @@ sealed class StreamRun(Settings s, int generation)
                 if (streaming)
                     input?.Handle(pad.GetBytesFromBase64(), true);
             }
+            else if (obj.TryGetProperty("videoLoss", out var loss))
+            {
+                Interlocked.Exchange(ref rtcLoss, Math.Clamp(loss.GetInt32(), 0, 100));
+                Interlocked.Exchange(ref rtcJitter, Math.Clamp(obj.GetProperty("videoJitter").GetInt32(), 0, 60000));
+            }
             else if (obj.TryGetProperty("key", out _))
                 Interlocked.Exchange(ref force, 1);
             else
@@ -226,14 +231,21 @@ sealed class StreamRun(Settings s, int generation)
                 continue;
             lastFeedback = now;
             stop.CancelAfter(10000);
-            if (linux == null)
-                quality.Feedback(msg.GetProperty("rtt").GetInt32(), Math.Max(wait > 100 ? 3 : 0, msg.GetProperty("queue").GetInt32()), msg.GetProperty("loss").GetInt32());
+            int Metric(string name) => msg.TryGetProperty(name, out var value) && value.TryGetInt32(out int n)
+                ? Math.Clamp(n, 0, 60000) : 0;
+            quality.Feedback(Metric("rtt"), Math.Max(Interlocked.Exchange(ref backlog, 0) * 3, Metric("queue")),
+                Math.Max(Metric("loss"), Interlocked.Exchange(ref rtcLoss, 0)),
+                Math.Max(Metric("jitter"), Interlocked.Exchange(ref rtcJitter, 0)), Metric("decode"), wait);
             await Notify(new
             {
                 pong = msg.GetProperty("ping").GetDouble(),
                 mbps = quality.Mbps,
+                height = quality.Current.Height,
+                stale,
+                hostMs = new { grab = grabTime.Snapshot(), encode = encodeTime.Snapshot(),
+                    read = readTime.Snapshot(), send = sendTime.Snapshot() },
                 gpu,
-                encode,
+                encode = encode < 0 ? (double?)null : encode,
                 wait,
                 sent,
                 hid = input!.Ready
@@ -241,70 +253,87 @@ sealed class StreamRun(Settings s, int generation)
         }
     }
     long Micros => clock.Elapsed.Ticks / 10;
+    readonly Timings grabTime = new(), encodeTime = new(), sendTime = new(), readTime = new();
+    int stale, backlog;
+    async Task VideoSend(ReadOnlyMemory<byte> packet)
+    {
+        long start = Micros;
+        await Send(packet);
+        wait = (Micros - start) / 1000d;
+        sendTime.Record(wait);
+        if (wait > Math.Max(35, 2000d / s.Fps)) Interlocked.Exchange(ref backlog, 1);
+    }
+
     async Task Frames()
     {
-        if (linux != null)
-        {
-            await LinuxFrames(linux);
-            return;
-        }
+        using var source = new VideoSource(linux);
+        Task writing = Task.CompletedTask;
+        long started = 0;
         uint seq = 0;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1d / s.Fps));
-        using var cap = new Capture(s);
-        gpu = cap.Device;
-        while (await timer.WaitForNextTickAsync(Token))
+        bool needKey = true;
+        long budget = 1_000_000 / s.Fps;
+        try
         {
-            long pts = Micros;
-            var packet = cap.NextPacket(Interlocked.Exchange(ref force, 0) != 0, quality.Mbps);
-            encode = (Micros - pts) / 1000d;
-            if (packet.Length == Wire.HeaderSize)
-                continue;
-            if (!streaming)
+            while (!Token.IsCancellationRequested)
             {
-                if (!cap.Key)
+                // DXGI and the X11 helper already pace acquisition. Do not add
+                // another timer or read ahead when the network is backlogged.
+                if (writing.IsCompleted || (source.Pull && Micros - started > budget))
+                    await writing;
+                long before = Micros;
+                bool request = Interlocked.Exchange(ref force, 0) != 0;
+                var plan = quality.Current;
+                var (packet, key) = await source.Read(plan, request || needKey, Token);
+                long end = Micros;
+                gpu = source.Device;
+                readTime.Record((end - before) / 1000d);
+                if (packet.Length == Wire.HeaderSize)
                 {
-                    Interlocked.Exchange(ref force, 1);
+                    needKey |= request;
+                    await writing;
                     continue;
                 }
-                streaming = true;
-                await Notify(new
+                if (source.CaptureMs is double grab) grabTime.Record(grab);
+                if (source.EncodeMs is double elapsed)
                 {
-                    ready = true,
-                    hid = input!.Ready,
-                    padBackend = input.Backend
-                });
+                    encodeTime.Record(elapsed);
+                    encode = elapsed;
+                }
+                if (!writing.IsCompleted && !source.Pull && Micros - started > 2 * budget)
+                {
+                    source.RecycleDropped();
+                    // The unpausable CLI/portal producer must keep draining.
+                    // After a discarded reference, resume only at a keyframe.
+                    needKey = true;
+                    stale++;
+                    continue;
+                }
+                await writing;
+                if (Micros - end > 2 * budget || (needKey && !key))
+                {
+                    needKey = true;
+                    stale++;
+                    continue;
+                }
+                needKey = false;
+                if (!streaming)
+                {
+                    streaming = true;
+                    await Notify(new { ready = true, hid = input!.Ready,
+                        padBackend = linux == null ? input.Backend : input.Ready ? "uinput" : "none" });
+                }
+                long pts = Math.Max(0, end - (long)((source.EncodeMs ?? 0) * 1000));
+                Wire.WriteHeader(packet.Span, 1, generation, ++seq, pts, (int)budget, key);
+                started = Micros;
+                writing = VideoSend(packet);
             }
-            var start = Micros;
-            Wire.WriteHeader(packet.Span, 1, generation, ++seq, pts, 1000000 / s.Fps, cap.Key);
-            await Send(packet);
-            wait = (Micros - start) / 1000d;
-            if (wait > 150)
-                Interlocked.Exchange(ref force, 1);
         }
-    }
-    async Task LinuxFrames(IDesktopInput display)
-    {
-        using var capture = new LinuxCapture(s, display);
-        gpu = "libx264 (CPU)";
-        uint seq = 0;
-        while (true)
-        {
-            var (packet, key) = await capture.Next(Token);
-            if (!streaming)
-            {
-                if (!key) continue;
-                streaming = true;
-                await Notify(new { ready = true, hid = input!.Ready });
-            }
-            long start = Micros;
-            Wire.WriteHeader(packet.Span, 1, generation, ++seq, start, 1000000 / s.Fps, key);
-            await Send(packet);
-            wait = (Micros - start) / 1000d;
-        }
+        finally { await writing; }
     }
     async Task Sound()
     {
         uint seq = 0;
+        int duration = s.ShortAudio ? 10 : 20;
         while (LinuxHost.UsesPortal && !streaming)
             await Task.Delay(20, Token);
         while (!Token.IsCancellationRequested)
@@ -313,13 +342,13 @@ sealed class StreamRun(Settings s, int generation)
             {
                 Task Push(Memory<byte> packet)
                 {
-                    Wire.WriteHeader(packet.Span, 2, generation, ++seq, Micros, 20000, true);
+                    Wire.WriteHeader(packet.Span, 2, generation, ++seq, Micros, duration * 1000, true);
                     return Send(packet);
                 }
                 if (linux != null)
-                    await LinuxCapture.Sound(Push, Token);
+                    await LinuxCapture.Sound(Push, duration, Token);
                 else
-                    await Audio.Pump(Push, Token);
+                    await Audio.Pump(Push, duration, Token);
             }
             catch when (!Token.IsCancellationRequested) { await Notify(new { audioError = true }); await Task.Delay(3000, Token); }
         }

@@ -49,9 +49,9 @@ def request(bus, method, *args, **options):
 def pipeline_for(source, height, fps, mbps):
     width = height * 16 // 9
     return Gst.parse_launch(
-        f"{source} ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! videoscale "
+        f"{source} ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 ! videoconvert ! videoscale "
         f"! videorate ! video/x-raw,format=I420,width={width},height={height},framerate={fps}/1 "
-        f"! x264enc tune=zerolatency speed-preset=ultrafast bitrate={mbps * 1000} "
+        f"! x264enc name=encoder threads=3 sliced-threads=true tune=zerolatency speed-preset=ultrafast bitrate={mbps * 1000} "
         f"key-int-max={fps // 2} bframes=0 ! video/x-h264,profile=constrained-baseline,stream-format=avc "
         "! flvmux streamable=true ! fdsink fd=1 sync=false"
     )
@@ -87,7 +87,9 @@ def run(height, fps, mbps):
         command, *parts = line.split()
         args = list(map(int, parts))
         try:
-            if command == "key":
+            if command == "bitrate" and 2 <= args[0] <= 30:
+                pipeline.get_by_name("encoder").set_property("bitrate", args[0] * 1000)
+            elif command == "key":
                 remote.NotifyKeyboardKeysym(session, options, args[0], dbus.UInt32(args[1]))
             elif command == "button":
                 remote.NotifyPointerButton(session, options, args[0], dbus.UInt32(args[1]))

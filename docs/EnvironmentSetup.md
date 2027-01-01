@@ -30,12 +30,27 @@ ctest --test-dir artifacts/media
 
 CHROMIUM に既存の Chromium パスも指定できます。tests/security.py では一時証明書を明示的に信頼し localhost:7443 で Kestrel を起動します。Playwright は仮想 HTTPS オリジンと模擬 API/WS を使います。RTC では実際の Pion と、試験中のみ動くローカル TURN/TCP を使います。外部 TURN は不要です。
 
+### 開発版のネイティブ処理
+
+Ubuntu 24.04 / Debian 13 で高速 X11 取得と VAAPI 表示をビルドする場合の追加パッケージです。導入は必要な環境だけで行います。
+
+```bash
+sudo apt install g++ pkg-config libavcodec-dev libavutil-dev libswscale-dev libx11-dev libxext-dev libxdamage-dev libxfixes-dev libva-dev libegl-dev libgles-dev
+RG_REQUIRE_NATIVE=1 ./tools/Build-LinuxHost.sh --use-built-web
+RG_REQUIRE_NATIVE=1 ./tools/Build-Desktop.sh
+```
+
+依存関係がない環境では `RG_REQUIRE_NATIVE` を外すと、追加モジュールを省いてビルドできます。Linux の共有ライブラリは FFmpeg のメジャーバージョンごとに異なります。Ubuntu 24.04 の CI は FFmpeg 6（libavcodec 60）用です。Debian 13 の FFmpeg 7（61）など、別バージョンを使う場合は同じ環境で対応モジュールをビルドします。展開先に直接作る場合は `./tools/Build-LinuxMedia.sh host /path/to/host` または `./tools/Build-LinuxMedia.sh desktop /path/to/client` です。対応版がなければ X11 は FFmpeg CLI、デスクトップは CUVID または CPU と SDL2 に戻ります。
+
+### Windows 用 DLL のクロスビルド
+
 Linux クロスビルドの例は以下です。FFmpeg 8.0 ソースを展開して ./configure --disable-everything --disable-x86asm で avconfig.h を生成し、Zig 0.14.1 と GNU nm を PATH に置きます。Windows 用共有 DLL の ABI を想定したリンクで、実 DLL のロードは別途検証します。
 
 ```bash
 dotnet publish src/Host -r win-x64 --self-contained false -o artifacts/host -p:NuGetLockFilePath="$PWD/artifacts/win.lock.json"
 (cd src/Rtc && GOOS=windows GOARCH=amd64 go build -trimpath -o ../../artifacts/host/rtc.exe .)
 FFMPEG_INCLUDE=/path/to/ffmpeg-8.0 tools/cross-media.sh
+FFMPEG_INCLUDE=/path/to/ffmpeg-8.0 tools/cross-video.sh
 mkdir -p artifacts/host/wwwroot
 cp -R src/Web/dist/. artifacts/host/wwwroot/
 ```

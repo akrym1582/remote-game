@@ -21,9 +21,19 @@ dotnet RemoteGame.Desktop.dll https://game.example.com:7443
 
 HTTPS パスワード認証、WSS、H.264（CPU デコード）、Opus、基本キー、絶対座標マウスに対応します。Entra ID ログイン、相対マウス、自動再接続は未対応です。切れた場合は再実行してください。ブラウザ版の機能が必要な場合は引き続きブラウザを使えます。
 
-開発版では [ゲームパッドの使い方](Controllers.md) に従って `--pad` または `--xinput` を指定できます。
+開発版の新しいオプションは [低遅延の設定と統計](Realtime.md) と [ゲームパッドの使い方](Controllers.md) を参照してください。配布中の desktop.3 で使える GPU 経路は NVIDIA NVDEC です。開発版の `--gpu` では Windows の D3D11VA と Linux X11 の VAAPI による直接表示を先に試します。
 
-## WebRTC と NVIDIA GPU を試す
+|開発版の指定|用途|
+|---|---|
+|`--60fps` / `--90fps` / `--120fps`|FPS を 1 つ選択。値が高いほど GPU・CPU と回線に余裕が必要|
+|`--auto`|帯域を自動調整し、混雑が続いたら解像度を下げる|
+|`--vsync`|垂直同期を有効にする。既定はオフ|
+|`--stats`|受信・復号・描画・音声待ちの統計を表示|
+|`--av1` / `--hevc`|Windows ホストとの WSS 専用。WebRTC は H.264|
+|`--pad` / `--xinput`|SDL2 か Windows 用 XInput を 1 つ選択。XInput は描画処理とは別に読み取る|
+
+
+## 配布版 desktop.3 で WebRTC と NVIDIA GPU を試す
 
 初版 v0.1.0-desktop.1 は WSS と CPU 専用です。新しい ZIP（receiver と receiver.exe を同梱）で試してください。Linux で実行権限が外れているときは展開先で `chmod +x receiver` を実行します。
 
@@ -32,11 +42,13 @@ dotnet RemoteGame.Desktop.dll https://game.example.com:7443 --60fps --rtc --gpu
 ```
 
 - `--rtc` で映像と音声を Pion の WebRTC で受信します。認証とキー・マウス操作には HTTPS/WSS を使います。ホストへの UDP 50000〜50049 または利用可能な TURN 経路が必要です。接続できない場合はこのオプションを外して WSS に戻します。
-- `--gpu` は NVIDIA NVDEC 対応 GPU とドライバー、h264_cuvid を含む FFmpeg shared、SDL 2.0.16 以降が対象です。起動時に H.264 NVDEC と表示されたらデコーダーの初期化に成功しています。初期化できない場合は CPU に戻ります。映像受信後にエラーが出る場合はオプションを外して再起動してください。NV12 の表示にはシステムメモリを経由します。Intel / AMD の GPU デコードは未対応です。
+- `--gpu` は NVIDIA NVDEC 対応 GPU とドライバー、h264_cuvid を含む FFmpeg shared、SDL 2.0.16 以降が対象です。起動時に H.264 NVDEC と表示されたらデコーダーの初期化に成功しています。初期化できない場合は CPU に戻ります。映像受信後にエラーが出る場合はオプションを外して再起動してください。NV12 の表示にはシステムメモリを経由します。desktop.3 では Intel / AMD の GPU 復号は未対応です。
 - どちらも個別に指定できます。既定は WSS と CPU です。
 - ビルドする場合は Linux で .NET 10 SDK と Go 1.25.5 を用意し、ルートで `dotnet restore --locked-mode` の後に `./tools/Build-Desktop.sh` を実行します。成果物は artifacts/desktop に出力されます。
 
-## 仮想環境での遅延比較
+## 仮想環境での遅延比較（初期版）
+
+開発版のブラウザ、WSS、WebRTC、デスクトップ版は [方式別の遅延早見表](Latency.md) で比較できます。以下の表は初期の Linux ホスト `7aff399` の記録です。
 
 仮想キー入力から、操作端末の仮想画面で明暗の切り替わりを検出するまでの時間です。P95 は 50 件を昇順にした 48 件目で、小さいほど速く反応します。
 

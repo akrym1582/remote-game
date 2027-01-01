@@ -73,9 +73,13 @@ test("unchanged pad refreshes at 50 ms while changes and rearming bypass the lim
   });
   vi.stubGlobal("cancelAnimationFrame", () => {});
   const reports: Uint8Array[] = [];
-  const input = controls(new EventTarget() as HTMLElement, { ...defaults, pad: false }, (p) => {
-    if (p[1] === 3) reports.push(p);
-  });
+  const input = controls(
+    new EventTarget() as HTMLElement,
+    { ...defaults, pad: false, touch: true },
+    (p) => {
+      if (p[1] === 3) reports.push(p);
+    },
+  );
   try {
     input.arm();
     for (let t = 0; t <= 50; t += 10) tick!(t);
@@ -89,6 +93,33 @@ test("unchanged pad refreshes at 50 ms while changes and rearming bypass the lim
     expect(reports.map((p) => p[4])).toEqual([1, 2, 3, 4, 5]);
   } finally {
     input.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("keyboard-only play does not need animation ticks or a stream of neutral reports", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("document", new EventTarget());
+  const raf = vi.fn(() => 1);
+  vi.stubGlobal("requestAnimationFrame", raf);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.stubGlobal("navigator", { getGamepads: () => [] });
+  const sent: Uint8Array[] = [];
+  const input = controls(new EventTarget() as HTMLElement, { ...defaults }, (p) => sent.push(p));
+  try {
+    input.arm();
+    vi.advanceTimersByTime(200);
+    expect(raf).not.toHaveBeenCalled();
+    expect(sent.map((p) => p[1])).toEqual([1, 1, 1]);
+    input.touch(true);
+    expect(raf).toHaveBeenCalledOnce();
+    input.button(0, true);
+    input.touch(false);
+    expect(sent.slice(-2).map((p) => p[13])).toEqual([1, 0]);
+  } finally {
+    input.close();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

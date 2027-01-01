@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { defaults, presets, valid, candidates, endpoint, type Settings } from "./model";
 import { sticks } from "./input";
-import { Stream, post, Denied, type Stats } from "./stream";
+import { Stream, post, Denied, WorkerLost, type Stats } from "./stream";
 import "./style.css";
 
 function load<T>(name: string, initial: T): T {
@@ -177,11 +177,12 @@ function Config({
         </div>
         <h3>映像と帯域</h3>
         {field("display", "画面番号", undefined, 0, 7)}
-        {field("height", "解像度 (p)", [720, 1080])}
-        {field("fps", "FPS", [30, 60])}
+        {field("height", "解像度 (p)", [540, 720, 1080])}
+        {field("fps", "FPS", [30, 60, 90, 120])}
         {field("codec", "コーデック", ["自動", "AV1", "H265", "H264"])}
         {field("mode", "通信方式", ["自動", "RTC", "WSS"])}
         {field("auto", "帯域の自動調整")}
+        {s.auto && field("adaptiveResolution", "混雑時に解像度を下げる")}
         {field("min", "最小 Mbps", undefined, 2, 30)}
         {field("target", "目標 Mbps", undefined, 2, 30)}
         {field("max", "最大 Mbps", undefined, 2, 30)}
@@ -190,7 +191,17 @@ function Config({
             ? "目標値で約 " + (s.target * 0.45).toFixed(2) + " GB / 時（映像のみ）"
             : "2 ≤ 最小 ≤ 目標 ≤ 最大 ≤ 30"}
         </p>
-        {field("renderer", "WSS 描画", ["自動", "WebGL2", "Canvas2D", "Worker"])}
+        {field("renderer", "WSS 描画", [
+          "自動",
+          "WebGL2",
+          "Canvas2D",
+          "Worker",
+          "WebGPU",
+          "負荷に応じて切替",
+        ])}
+        {s.mode !== "RTC" && !s.stable && s.renderer === "自動" && (
+          <p className="hint">Worker Canvas2D で映像の受信・復号・描画を行います。</p>
+        )}
         {field("fit", "画面表示", ["contain", "cover"])}
         {field("stable", "安定性優先")}
         {field("retry", "再接続")}
@@ -223,18 +234,28 @@ function Config({
   );
 }
 function Summary({ stats }: { stats: Stats }) {
-  const metric = (name: string, unit: string) =>
-    typeof stats[name] === "number" ? Number(stats[name]).toFixed(1) + " " + unit : "N/A";
+  const value = (n: unknown, unit = "ms") =>
+    typeof n === "number" && Number.isFinite(n) ? n.toFixed(1) + " " + unit : "N/A";
+  const metric = (name: string, unit: string) => value(stats[name], unit);
+  const rtc = stats.mode === "RTC";
   return (
     <>
       <h3>
-        {stats.mode === "RTC" ? "WebRTC" : "WebSocket"}　{stats.codec}　{stats.height}p
+        {rtc ? "WebRTC" : "WebSocket"}　{String(stats.codec)}　{String(stats.height)}p
       </h3>
       <div className="metrics">
         {[
           ["描画", metric("renderFPS", "fps")],
           ["受信", metric("receiveMbps", "Mbps")],
-          ["応答", metric("rtt", "ms")],
+          ["往復 RTT", metric("rtt", "ms")],
+          ["取得 P95", value(stats.hostMs?.grab?.P95)],
+          ["圧縮 P95", value(stats.hostMs?.encode?.P95)],
+          ["送信 P95", value(stats.hostMs?.send?.P95)],
+          rtc ? ["復号（区間平均）", value(stats.decode)] : ["復号 P95", value(stats.decodeP95Ms)],
+          rtc
+            ? ["受信バッファー", value(stats.jitterBufferMs)]
+            : ["描画 P95", value(stats.drawP95Ms)],
+          ["音声待ち", value(stats.audioQueueMs)],
           ["通信量の目安", metric("GBhour", "GB/時")],
         ].map(([k, v]) => (
           <div key={k}>
@@ -244,8 +265,10 @@ function Summary({ stats }: { stats: Stats }) {
         ))}
       </div>
       <p>
-        {stats.renderer} ・ {stats.audio} ・ {stats.route}
+        {String(stats.renderer ?? "N/A")} ・ {String(stats.audio ?? "OFF")} ・{" "}
+        {String(stats.route ?? "N/A")}
       </p>
+      <p>各処理の時間です。入力から画面表示までの合計時間は別途測定が必要です。</p>
     </>
   );
 }
@@ -273,6 +296,15 @@ function App() {
     [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(""),
     [stats, setStats] = useState<Stats>({});
+  // Preserve the full one-second snapshot for the panel without reconciling
+  // the entire player every second when only the input button is visible.
+  const latestStats = useRef<Stats>({});
+  const showStats = useRef(false);
+  showStats.current = show;
+  function updateStats(next: Stats) {
+    latestStats.current = next;
+    setStats((old) => (showStats.current || old.armed !== next.armed ? next : old));
+  }
   const screen = useRef<HTMLDivElement>(null),
     pass = useRef<HTMLInputElement>(null);
   const session = useRef<Stream | null>(null),
@@ -310,6 +342,7 @@ function App() {
     setOnline(false);
     setBusy(false);
     setStatus(reason);
+    latestStats.current = {};
     setStats({});
     setShow(false);
     setPanel(false);
@@ -337,7 +370,6 @@ function App() {
           codec: "H264",
           display: 0,
           pad: linuxPad.current && s.pad,
-          auto: false,
           audio: s.audio && linuxAudio.current,
         })
       : candidates(s);
@@ -349,7 +381,7 @@ function App() {
       if (epoch.current !== id) return;
       setStatus(reason + "  " + option.mode + " / " + option.codec + " 接続中");
       const err = await new Promise<Error>((resolve) => {
-        const stream = new Stream(screen.current!, option, setStats, resolve, () => {
+        const stream = new Stream(screen.current!, option, updateStats, resolve, () => {
           if (epoch.current !== id) return;
           played = true;
           wasPlaying = true;
@@ -365,6 +397,10 @@ function App() {
       session.current?.close();
       setBusy(true);
       reason = option.mode + " " + option.codec + " ・ " + err.message;
+      if (err instanceof WorkerLost && option.renderer !== "Canvas2D") {
+        choices.unshift({ ...option, renderer: "Canvas2D" });
+        continue;
+      }
       if (err instanceof Denied || (wasPlaying && !s.retry)) {
         stop(reason);
         return;
@@ -413,7 +449,10 @@ function App() {
     pass.current!.value = "";
     try {
       if (window.AudioContext) {
-        context.current = new AudioContext({ sampleRate: 48000 });
+        context.current = new AudioContext({
+          sampleRate: 48000,
+          latencyHint: settings.stable ? "balanced" : "interactive",
+        });
         void context.current.resume();
       }
       const response = await post("login", { password: pwd });
@@ -474,7 +513,13 @@ function App() {
             >
               <Maximize />
             </button>
-            <button title="統計" onClick={() => setShow(!show)}>
+            <button
+              title="統計"
+              onClick={() => {
+                setStats(latestStats.current);
+                setShow(!show);
+              }}
+            >
               <Activity />
             </button>
             <button onClick={config}>
@@ -670,6 +715,7 @@ function App() {
             if (online && localOnly) {
               session.current?.volume(draft.volume);
               session.current?.input?.fit(draft.fit);
+              session.current?.input?.touch(draft.touch);
               if (settings.renderer !== draft.renderer) session.current?.display(draft.renderer);
               setSettings(draft);
               save("settings", draft);

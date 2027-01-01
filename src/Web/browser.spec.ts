@@ -20,6 +20,7 @@ test("host and profile persistence", async ({ page }) => {
   await page.getByLabel("接続先名").fill("desk");
   await page.getByTitle("保存", { exact: true }).click();
   await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByText(/Worker Canvas2D/)).toBeVisible();
   await page.getByText("低帯域").click();
   await page.getByText("設定を適用").click();
   await page.reload();
@@ -142,7 +143,8 @@ for (const codec of ["AV1", "H264", "H265"])
         await page.routeWebSocket("**/api/ws/control", (ws) => {
           if (rtc)
             createInterface({ input: rtc.stdout }).on("line", (line) => {
-              if (JSON.parse(line).pad) pad = true;
+              const report = JSON.parse(line).pad;
+              if (report && Buffer.from(report, "base64")[13] === 1) pad = true;
               if (JSON.parse(line).answer) {
                 ws.send(line);
                 pump((v) => rtc.stdin.write(v));
@@ -151,7 +153,7 @@ for (const codec of ["AV1", "H264", "H265"])
             });
           ws.onMessage((m) => {
             if (typeof m !== "string") {
-              if (!rtc && m.length === 28) pad = true;
+              if (!rtc && m.length === 28 && m[13] === 1) pad = true;
               if (m[1] === 0) released = true;
               return;
             }
@@ -164,15 +166,35 @@ for (const codec of ["AV1", "H264", "H265"])
           ({ mode, codec, stable }) =>
             localStorage.setItem(
               "rg.1.settings",
-              JSON.stringify({ mode, codec, stable, audio: true, retry: false }),
+              JSON.stringify({
+                mode,
+                codec,
+                stable,
+                renderer: mode === "WSS" && codec === "H264" && !stable ? "WebGL2" : "自動",
+                audio: true,
+                retry: false,
+              }),
             ),
           { mode, codec, stable: !!process.env.RG_STABLE },
         );
+        // Page WebSocket mocks require the main-thread fallback.
+        if (mode === "WSS" && codec !== "H264" && !process.env.RG_STABLE)
+          await page.addInitScript(() => {
+            Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
+              value: undefined,
+            });
+          });
         // The fixture consists of independent keyframes. Inject one backlog
         // after startup and ensure WebCodecs resumes on the next keyframe.
         const overload = mode === "WSS" && codec === "H264" && !process.env.RG_STABLE;
         if (overload)
           await page.addInitScript(() => {
+            window.Worker = class extends Worker {
+              constructor(...args: ConstructorParameters<typeof Worker>) {
+                super(...args);
+                if (String(args[0]).includes("/worker-")) Object.assign(window, { glWorker: this });
+              }
+            };
             let reads = 0;
             const descriptor = Object.getOwnPropertyDescriptor(
               VideoDecoder.prototype,
@@ -191,14 +213,36 @@ for (const codec of ["AV1", "H264", "H265"])
 
         await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/, { timeout: 12000 });
         if (overload) await expect(page.locator("pre")).toContainText(/"decoderResets": [1-9]/);
+        // A keyboard-only session no longer sends periodic idle pad packets.
+        // Verify an actual pressed button through the selected transport.
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "getGamepads", {
+            value: () => [{ axes: [0, 0, 0, 0], buttons: [{ value: 1 }] }],
+          });
+        });
         await page.getByTitle("入力を開始").click();
         await expect.poll(() => pad).toBe(true);
         await page.keyboard.press("Escape");
         await expect.poll(() => released).toBe(true);
         if (!rtc) await expect(page.locator("pre")).toContainText(/"audioFrames": [1-9]/);
-        console.log(mode, codec, await page.locator("pre").textContent());
+        console.log(mode, codec, "video and pad delivery verified");
         if (mode === "WSS") {
           await expect(page.locator("pre")).toContainText(/"drawSamples": [1-9]/);
+          if (overload) {
+            // If WebGL2 initialized, losing the draw Worker must keep the
+            // socket and decoder alive. A failed initialization also uses 2D.
+            const before = await page.evaluate(() => {
+              const worker = (window as typeof window & { glWorker?: Worker }).glWorker;
+              if (!worker) throw Error("WebGL2 Worker was not created");
+              const stats = JSON.parse(document.querySelector("pre")!.textContent!);
+              worker.dispatchEvent(new ErrorEvent("error", { cancelable: true }));
+              return stats.drawSamples;
+            });
+            await expect
+              .poll(async () => JSON.parse((await page.locator("pre").textContent())!).drawSamples)
+              .toBeGreaterThan(before);
+            await expect(page.locator("pre")).toContainText('"videoReceive": "Main"');
+          }
           if (!process.env.RG_STABLE) await expect(page.locator("pre")).toContainText("Canvas2D");
           const original = await page.locator("canvas").elementHandle();
           await page.getByTitle("統計").click();
@@ -207,7 +251,7 @@ for (const codec of ["AV1", "H264", "H265"])
             .locator("label")
             .filter({ hasText: "WSS 描画" })
             .locator("select")
-            .selectOption(process.env.RG_STABLE ? "Canvas2D" : "WebGL2");
+            .selectOption(process.env.RG_STABLE || overload ? "Canvas2D" : "WebGL2");
           await page.getByText("設定を適用").click();
           await page.getByTitle("統計").click();
           await expect.poll(() => original!.evaluate((canvas) => canvas.isConnected)).toBe(false);
@@ -241,7 +285,18 @@ test("RTC no media falls back to WSS once with the same codec", async ({ page })
       if (m === "c") ws.send('{"ready":true,"hid":false}');
     }),
   );
-  await page.routeWebSocket("**/api/ws/video", () => {});
+  // Force the main-thread fallback so the page mock sees the video ticket.
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
+      value: undefined,
+    });
+  });
+  let videoTickets = 0;
+  await page.routeWebSocket("**/api/ws/video", (ws) => {
+    ws.onMessage((m) => {
+      if (m === "v") videoTickets++;
+    });
+  });
   await page.evaluate(() =>
     localStorage.setItem(
       "rg.1.settings",
@@ -252,5 +307,7 @@ test("RTC no media falls back to WSS once with the same codec", async ({ page })
   await page.getByLabel("パスワード").fill("fixture");
   await page.getByRole("button", { name: "接続する" }).click();
   await expect.poll(() => history, { timeout: 16000 }).toEqual(["RTCAV1", "WSSAV1"]);
+  await expect.poll(() => videoTickets).toBe(1);
   await page.getByTitle("切断").click();
+  expect(history).toEqual(["RTCAV1", "WSSAV1"]);
 });

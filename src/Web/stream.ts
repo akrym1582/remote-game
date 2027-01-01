@@ -1,7 +1,9 @@
 import playerSource from "./player.js?raw";
-import { codecName, packet, type Settings } from "./model";
+import { Samples, VideoPath } from "./video";
+import { packet, wssRenderer, type Settings } from "./model";
 import { renderer } from "./render";
 import { controls } from "./input";
+export class WorkerLost extends Error {}
 export class Denied extends Error {}
 export async function post(path: string, body: unknown = {}, signal?: AbortSignal) {
   const r = await fetch("/api/" + path, {
@@ -26,12 +28,17 @@ export async function post(path: string, body: unknown = {}, signal?: AbortSigna
     );
   return path === "logout" ? null : r.json();
 }
-export type Stats = Record<string, string | number | boolean>;
+type Stage = { Count: number; P50: number; P95: number; P99: number };
+type HostStages = Record<"grab" | "encode" | "read" | "send", Stage | null>;
+export type Stats = Record<string, string | number | boolean | HostStages | null | undefined> & {
+  hostMs?: HostStages;
+};
 export class Stream {
   private ac = new AbortController();
   private sockets: WebSocket[] = [];
   private pc?: RTCPeerConnection;
-  private decoder?: VideoDecoder;
+  private path?: VideoPath;
+  private paint = new Samples();
   private sound?: AudioDecoder;
   private node?: AudioWorkletNode;
   private screen?: ReturnType<typeof renderer>;
@@ -47,7 +54,17 @@ export class Stream {
     if (!frame) return;
     const wait = performance.now() - this.decodedAt;
     try {
+      const before = performance.now();
       if (this.screen!.draw(frame)) {
+        const elapsed = performance.now() - before;
+        this.paint.add(elapsed);
+        if (this.adaptive) {
+          this.slowDraws = Math.max(
+            0,
+            this.slowDraws + (elapsed + wait > 500 / this.s.fps ? 1 : -1),
+          );
+          if (this.slowDraws >= 6) this.display("Worker");
+        }
         this.drawWait += wait;
         this.info.drawWaitMs = this.drawWait / ++this.drawCount;
         this.info.drawSamples = this.drawCount;
@@ -123,22 +140,76 @@ export class Stream {
     return ws;
   }
   private worker?: Worker;
+  private workerOwnsSocket = false;
+  private offscreen = false;
+  private version = 0;
   private pending = 0;
-  private workerQueue = 0;
+  private adaptive = false;
+  private slowDraws = 0;
   private stopWorker() {
     this.worker?.terminate();
     this.worker = undefined;
-    this.pending = this.workerQueue = 0;
+    this.workerOwnsSocket = this.offscreen = false;
+    this.pending = 0;
+  }
+  private videoWorker() {
+    if (this.worker) return this.worker;
+    const worker = (this.worker = new Worker(new URL("./decode-worker.ts", import.meta.url), {
+      type: "module",
+    }));
+    worker.onerror = () => {
+      if (this.worker !== worker) return;
+      if (this.workerOwnsSocket) {
+        // A crashed worker also loses its socket. The spent ticket cannot be reused.
+        this.fail(new WorkerLost("映像 Worker が終了しました"));
+      } else {
+        this.display("Canvas2D");
+        this.requestKey();
+      }
+    };
+    worker.onmessage = ({ data }) => {
+      if (this.worker !== worker) return;
+      if (data.closed) return this.error("接続切断 video");
+      if (data.buffer) {
+        this.bytes += data.buffer.byteLength;
+        if (!this.offscreen && data.version === this.version)
+          this.decode(data.buffer, data.generation);
+        worker.postMessage({ received: true, version: data.version });
+        return;
+      }
+      if (data.bytes) this.bytes += data.bytes;
+      if (data.key) return this.requestKey();
+      if (data.version !== this.version) return;
+      if (data.ack) this.pending--;
+      if (data.failed) {
+        this.display(this.info.renderer === "Worker WebGPU" ? "Worker" : "Canvas2D");
+        this.requestKey();
+        return;
+      }
+      if (data.initialized && this.frames) this.requestKey();
+      if (data.stats) Object.assign(this.info, data.stats);
+      if (data.pts !== undefined) {
+        this.videoPts = data.pts;
+        this.info.workerDrawMs = data.draw;
+        this.info.drawSamples = ++this.drawCount;
+        this.shown();
+      }
+    };
+    return worker;
   }
   display(choice: string) {
     if (this.s.mode !== "WSS") return;
+    this.info.rendererVersion = ++this.version;
+    this.adaptive = choice === "負荷に応じて切替" && !this.s.stable;
+    choice = wssRenderer(choice, this.s.stable);
+    this.slowDraws = 0;
     this.screen?.close();
     this.screen = undefined;
-    this.stopWorker();
-    if (choice === "Worker" && !this.s.stable) {
-      this.decoder?.close();
-      this.decoder = undefined;
-      this.times.clear();
+    this.pending = 0;
+    const useWorker = choice === "Worker" || choice === "WebGPU";
+    if (useWorker) {
+      this.path?.close();
+      this.path = undefined;
       cancelAnimationFrame(this.raf);
       this.raf = 0;
       this.latest?.close();
@@ -146,42 +217,25 @@ export class Stream {
       try {
         const canvas = document.createElement("canvas");
         const surface = canvas.transferControlToOffscreen();
-        const worker = (this.worker = new Worker(new URL("./decode-worker.ts", import.meta.url), {
-          type: "module",
-        }));
-        const fallback = () => {
-          if (this.worker !== worker) return;
-          this.display("Canvas2D");
-          this.requestKey();
-        };
-        worker.onerror = fallback;
-        worker.onmessage = ({ data }) => {
-          if (this.worker !== worker) return;
-          if (data.failed) return fallback();
-          if (data.ack) {
-            this.pending--;
-            this.workerQueue = data.queue;
-          }
-          if (data.key) this.requestKey();
-          if (data.profile) this.info.profile = data.profile;
-          if (data.drop) this.info.drops = Number(this.info.drops) + 1;
-          if (data.pts !== undefined) {
-            this.videoPts = data.pts;
-            this.info.decode = data.decode;
-            this.info.workerDrawMs = data.draw;
-            this.info.drawSamples = ++this.drawCount;
-            this.shown();
-          }
-        };
-        worker.postMessage({ surface, codec: this.s.codec, height: this.s.height }, [surface]);
+        const worker = this.videoWorker();
+        worker.postMessage(
+          { surface, settings: this.s, version: this.version, useGPU: choice === "WebGPU" },
+          [surface],
+        );
         this.el.replaceChildren(canvas);
-        this.info.renderer = "Worker Canvas2D";
+        this.offscreen = true;
+        this.info.renderer = choice === "WebGPU" ? "Worker WebGPU" : "Worker Canvas2D";
         return;
       } catch {
-        this.stopWorker();
         choice = "Canvas2D";
       }
     }
+    if (this.workerOwnsSocket) {
+      // Keep the authenticated socket when changing renderers during playback.
+      this.worker!.postMessage({ relay: true, version: this.version });
+      this.requestKey();
+    } else this.stopWorker();
+    this.offscreen = false;
     this.screen = renderer(
       this.el,
       choice,
@@ -204,9 +258,22 @@ export class Stream {
   }
   private shown() {
     this.last = performance.now();
+    this.info.presentedVersion = this.version;
     if (!this.frames++) {
       this.firstFrame = this.last;
       this.ready();
+    }
+  }
+  private playout(receiver: RTCRtpReceiver, ms: number) {
+    if (this.s.stable) return;
+    try {
+      if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = ms;
+      else if ("playoutDelayHint" in receiver)
+        (receiver as { playoutDelayHint: number }).playoutDelayHint = ms / 1000;
+      else return;
+      this.info[receiver.track.kind + "TargetMs"] = ms;
+    } catch {
+      // Hints are optional and the browser retains final control of playout.
     }
   }
   private async rtc(ice: RTCIceServer[]) {
@@ -229,13 +296,7 @@ export class Stream {
     this.el.replaceChildren(v);
     this.info.renderer = "video compositor";
     pc.ontrack = (e) => {
-      if (!this.s.stable && e.track.kind === "video" && "jitterBufferTarget" in e.receiver) {
-        try {
-          e.receiver.jitterBufferTarget = 0;
-        } catch {
-          // Some browsers expose the hint but reject changes.
-        }
-      }
+      this.playout(e.receiver, 0);
       stream.addTrack(e.track);
       if (e.track.kind === "audio") this.info.audio = "Opus";
       v.play().catch(() => {
@@ -275,7 +336,10 @@ export class Stream {
       URL.revokeObjectURL(moduleUrl);
     }
     if (this.ac.signal.aborted) return;
-    const node = (this.node = new AudioWorkletNode(ctx, "player", { outputChannelCount: [2] }));
+    const node = (this.node = new AudioWorkletNode(ctx, "player", {
+      outputChannelCount: [2],
+      processorOptions: { stable: this.s.stable },
+    }));
     node.port.onmessage = (e) => Object.assign(this.info, e.data);
     this.gain = ctx.createGain();
     node.connect(this.gain).connect(ctx.destination);
@@ -308,11 +372,6 @@ export class Stream {
     this.sound.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 2 });
     this.info.audio = "Opus";
   }
-  private configuring = false;
-  private skipped = false;
-  private times = new Map<number, number>();
-  private needKey = true;
-  private submittedPts = -1;
   private lastKeyRequest = -Infinity;
   private requestKey() {
     const now = performance.now();
@@ -320,80 +379,26 @@ export class Stream {
     this.lastKeyRequest = now;
     this.message({ key: true });
   }
-  private async decode(data: ArrayBuffer, g: number) {
-    const chunk = packet(data, g, 1);
-    if (this.configuring) {
-      this.skipped = true;
-      return;
-    }
-    // A short burst can be drained without breaking inter-frame references.
-    // If we do need to restart, use an arriving keyframe immediately.
-    const queueLimit = this.s.stable ? 6 : Math.ceil(this.s.fps / 10);
-    if (this.decoder && this.decoder.decodeQueueSize > queueLimit) {
-      this.decoder.close();
-      this.decoder = undefined;
-      this.times.clear();
-      this.needKey = true;
-      this.info.decoderResets = Number(this.info.decoderResets ?? 0) + 1;
-    }
-    if (!this.decoder) {
-      if (chunk.type !== "key") {
-        this.requestKey();
-        return;
-      }
-      this.configuring = true;
-      const codec = codecName(this.s.codec, chunk.data);
-      const config: VideoDecoderConfig = {
-        codec,
-        codedHeight: this.s.height,
-        codedWidth: (this.s.height * 16) / 9,
-        optimizeForLatency: true,
-        hardwareAcceleration: "prefer-hardware",
-      };
-      if (!(await VideoDecoder.isConfigSupported(config)).supported) {
-        config.hardwareAcceleration = "no-preference";
-        if (!(await VideoDecoder.isConfigSupported(config)).supported)
-          throw Error(codec + " 非対応");
-      }
-      if (this.ac.signal.aborted || this.worker) {
-        this.configuring = false;
-        return;
-      }
-      this.info.profile = codec;
-      this.decoder = new VideoDecoder({
-        error: () => this.error("復号失敗 " + codec),
-        output: (f) => {
-          this.videoPts = f.timestamp;
-          this.info.decode = performance.now() - (this.times.get(f.timestamp) ?? performance.now());
-          this.times.delete(f.timestamp);
-          if (this.latest) {
-            this.latest.close();
-            this.info.drops = Number(this.info.drops) + 1;
-          }
-          this.latest = f;
-          this.decodedAt = performance.now();
-          // Draw immediately when caught up. During bursts keep just one frame
-          // and present it on the next refresh if decoding stalls.
-          if (!this.s.stable && (this.frames === 0 || f.timestamp >= this.submittedPts)) {
-            if (this.raf) cancelAnimationFrame(this.raf);
-            this.drawLatest();
-          } else if (!this.raf) this.raf = requestAnimationFrame(this.drawLatest);
-        },
-      });
-      this.decoder.configure(config);
-      this.configuring = false;
-    }
-    if (this.needKey && chunk.type !== "key") return;
-    this.needKey = false;
-    if (this.times.size >= 16) this.times.clear();
-    this.submittedPts = chunk.timestamp;
-    this.times.set(chunk.timestamp, performance.now());
-    this.decoder.decode(new EncodedVideoChunk(chunk));
-    if (this.skipped) {
-      this.needKey = true;
-      this.skipped = false;
-      this.requestKey();
-    }
+  private decode(data: ArrayBuffer, generation: number) {
+    this.path ??= new VideoPath(
+      this.s,
+      (f, current) => {
+        this.videoPts = f.timestamp;
+        if (this.latest) {
+          this.latest.close();
+          this.info.drops = Number(this.info.drops) + 1;
+        }
+        this.latest = f;
+        this.decodedAt = performance.now();
+        if (!this.s.stable && (this.frames === 0 || current)) {
+          if (this.raf) cancelAnimationFrame(this.raf);
+          this.drawLatest();
+        } else if (!this.raf) this.raf = requestAnimationFrame(this.drawLatest);
+      },
+      () => this.requestKey(),
+      this.error,
+    );
+    this.path.push(data, generation);
   }
   async start(ice: RTCIceServer[], ctx?: AudioContext, wayland = false) {
     const s = this.s;
@@ -412,7 +417,15 @@ export class Stream {
     }
     this.volume(s.volume);
     if (this.ac.signal.aborted) return;
-    const { tickets, generation, settings } = await post("start", s, this.ac.signal);
+    const { tickets, generation, settings } = await post(
+      "start",
+      {
+        ...s,
+        adaptiveResolution: s.auto && s.adaptiveResolution && !wayland,
+        shortAudio: !s.stable,
+      },
+      this.ac.signal,
+    );
     if (this.ac.signal.aborted) return;
     Object.assign(this.info, settings, { generation, audio: this.info.audio });
     const c = (this.control = this.socket("control", tickets.control));
@@ -438,21 +451,27 @@ export class Stream {
         Object.assign(this.info, msg, { rtt: Math.round(this.lastPong - msg.pong) });
       }
     };
-    if (tickets.video)
+    if (tickets.video && this.offscreen) {
+      this.workerOwnsSocket = true;
+      this.worker!.postMessage({ open: { ticket: tickets.video, generation } });
+      this.info.videoReceive = "Worker";
+    } else if (tickets.video) {
+      this.info.videoReceive = "Main";
       this.socket("video", tickets.video).onmessage = (e) => {
         this.bytes += e.data.byteLength;
-        if (this.worker) {
+        if (this.worker && this.offscreen) {
           if (this.pending >= 8) {
             this.display("Canvas2D");
             this.requestKey();
             return;
           }
           this.pending++;
-          this.worker.postMessage({ buffer: e.data, generation }, [e.data]);
+          this.worker.postMessage({ buffer: e.data, generation, version: this.version }, [e.data]);
           return;
         }
-        this.decode(e.data, generation).catch((err) => this.error(err.message));
+        this.decode(e.data, generation);
       };
+    }
     if (tickets.audio)
       this.socket("audio", tickets.audio).onmessage = (e) => {
         this.bytes += e.data.byteLength;
@@ -460,9 +479,16 @@ export class Stream {
           this.sound.decode(new EncodedAudioChunk(packet(e.data, generation, 2)));
       };
     let prev = 0,
+      sampledAt = performance.now(),
       total = 0,
       received = 0,
-      lost = 0;
+      lost = 0,
+      bufferedSeconds = 0,
+      emitted = 0,
+      decoded = 0,
+      decodeSeconds = 0,
+      clean = 0;
+    const rtcDecode = new Samples();
     this.last = performance.now();
     this.timer = window.setInterval(async () => {
       if (this.lastPong && performance.now() - this.lastPong > 5500) {
@@ -495,14 +521,29 @@ export class Stream {
               );
               received = r.packetsReceived;
               lost = r.packetsLost;
-              if (r.jitterBufferEmittedCount && Number.isFinite(r.jitterBufferDelay))
+              if (r.jitterBufferEmittedCount > emitted && Number.isFinite(r.jitterBufferDelay)) {
                 this.info.jitterBufferMs =
-                  (1000 * r.jitterBufferDelay) / r.jitterBufferEmittedCount;
-              this.info.jitter = r.jitter * 1000;
+                  (1000 * (r.jitterBufferDelay - bufferedSeconds)) /
+                  (r.jitterBufferEmittedCount - emitted);
+                bufferedSeconds = r.jitterBufferDelay;
+                emitted = r.jitterBufferEmittedCount;
+              }
+              this.info.jitter = (r.jitter ?? 0) * 1000;
               this.info.drops = r.framesDropped;
-              this.info.decode = r.framesDecoded
-                ? (1000 * r.totalDecodeTime) / r.framesDecoded
-                : "N/A";
+              if (r.framesDecoded > decoded && Number.isFinite(r.totalDecodeTime)) {
+                this.info.decode =
+                  (1000 * (r.totalDecodeTime - decodeSeconds)) / (r.framesDecoded - decoded);
+                rtcDecode.add(this.info.decode);
+                Object.assign(this.info, rtcDecode.stats("rtcIntervalDecode"));
+                decoded = r.framesDecoded;
+                decodeSeconds = r.totalDecodeTime;
+              }
+              const rough = Number(this.info.jitter) > 25 || Number(this.info.loss) > 3;
+              clean = rough ? 0 : clean + 1;
+              if (rough || clean === 5)
+                for (const rec of this.pc!.getReceivers()) {
+                  this.playout(rec, rough ? (rec.track.kind === "audio" ? 20 : 10) : 0);
+                }
               this.info.profile = report.get(r.codecId)?.mimeType ?? "N/A";
             }
           }
@@ -514,17 +555,27 @@ export class Stream {
               : "Direct";
         });
       }
-      const mbps = ((this.bytes - total) * 8) / 1e6;
+      this.worker?.postMessage({ sample: true });
+      if (this.path) Object.assign(this.info, this.path.stats(), this.paint.stats("draw"));
+      const now = performance.now();
+      const interval = Math.max(0.001, (now - sampledAt) / 1000);
+      sampledAt = now;
+      const mbps = (Math.max(0, this.bytes - total) * 8) / 1e6 / interval;
       Object.assign(this.info, {
-        renderFPS: this.frames - prev,
+        renderFPS: Math.round(((this.frames - prev) * 10) / interval) / 10,
+        meanRenderFPS:
+          this.frames > 1
+            ? Math.round((10000 * (this.frames - 1)) / Math.max(1, this.last - this.firstFrame)) /
+              10
+            : 0,
         bytes: this.bytes,
         receiveMbps: mbps,
         GBhour: mbps * 0.45,
         GBmonth: mbps * 0.45 * 720,
-        inputHz: this.sent,
+        inputHz: Math.round(this.sent / interval),
         pad: this.input?.connected ?? false,
         armed: this.input?.enabled ?? false,
-        queue: this.worker ? this.workerQueue : (this.decoder?.decodeQueueSize ?? 0),
+        queue: this.info.queue ?? 0,
       });
       prev = this.frames;
       total = this.bytes;
@@ -535,6 +586,8 @@ export class Stream {
         rtt: this.info.rtt,
         queue: this.info.queue,
         loss: Number(this.info.loss) || 0,
+        jitter: Math.round(Number(this.info.jitter) || 0),
+        decode: Math.round(Number(this.info.decodeP50Ms ?? this.info.decode) || 0),
       });
     }, 1000);
   }
@@ -552,7 +605,7 @@ export class Stream {
     this.video.srcObject = null;
     cancelAnimationFrame(this.raf);
     this.latest?.close();
-    if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
+    this.path?.close();
     if (this.sound && this.sound.state !== "closed") this.sound.close();
     this.node?.disconnect();
     this.gain?.disconnect();

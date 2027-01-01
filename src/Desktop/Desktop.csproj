@@ -8,9 +8,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/XboxReport.cs" Link="XboxReport.cs" />
+    <Compile Include="../Shared/Timings.cs" Link="Timings.cs" />
     <PackageReference Include="Concentus" Version="2.2.2" GeneratePathProperty="true" />
     <None Include="$(PkgConcentus)/LICENSE" Link="LICENSE-Concentus.txt" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="../../LICENSE;../../THIRD_PARTY_NOTICES.md;../../docs/Desktop.md;../../docs/Controllers.md;../../docs/LinuxHost.md" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="../../docs/results/desktop-*.csv;../../docs/results/worker.csv;../../docs/results/pad-latency.csv" Link="results/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../LICENSE;../../THIRD_PARTY_NOTICES.md;../../docs/Desktop.md;../../docs/Controllers.md;../../docs/LinuxHost.md;../../docs/Realtime.md;../../docs/CodecAndTransport.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../docs/Latency.md;../../docs/Benchmark.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../docs/results/*.csv;../../docs/results/appservice-wss.txt" Link="results/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

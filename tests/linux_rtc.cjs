@@ -11,7 +11,7 @@ const fs = require("node:fs");
     const page = await browser.newPage({ignoreHTTPSErrors: true});
     await page.goto("https://localhost:17443");
     await page.evaluate(() => localStorage.setItem("rg.1.settings", JSON.stringify({
-      mode: "RTC", height: 720, fps: 30, audio: true, retry: true,
+      mode: "RTC", height: 720, fps: 30, audio: true, retry: true, auto: false,
     })));
     let failOnce = false;
     let attempts = 0;
@@ -24,10 +24,22 @@ const fs = require("node:fs");
       return route.continue();
     });
     await page.addInitScript(() => {
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          if (String(args[0]).includes("decode-worker")) window.videoWorker = this;
+        }
+      };
       window.WebSocket = class extends WebSocket {
         constructor(...args) {
           super(...args);
           if (this.url.endsWith("/api/ws/control")) window.controlSocket = this;
+        }
+        send(message) {
+          if (window.congested && typeof message === "string" && message.startsWith('{"ping"')) {
+            message = JSON.stringify({...JSON.parse(message), queue:4, jitter:40, loss:5});
+          }
+          super.send(message);
         }
       };
     });
@@ -58,9 +70,11 @@ const fs = require("node:fs");
     await page.waitForTimeout(1200);
     if (attempts !== stopped) throw Error("Reconnect after manual stop");
 
+    // Explicitly select Worker Canvas2D so the Worker owns the video socket.
     // Keep media and outgoing pings flowing, suppress only inbound control replies.
     await page.evaluate(() => localStorage.setItem("rg.1.settings", JSON.stringify({
-      mode: "WSS", height: 720, fps: 30, audio: true, retry: true,
+      mode: "WSS", renderer: "Worker", height: 720, fps: 30, audio: true, retry: true,
+      auto:true, target:4, min:2, max:6, adaptiveResolution:true,
     })));
     await page.reload();
     await page.getByLabel("パスワード").fill(password);
@@ -74,6 +88,11 @@ const fs = require("node:fs");
         stats.renderFPS > 0 && stats.audioFrames > 0;
     }, null, {timeout: 20000});
     await playing();
+    if (attempts !== stopped + 1) throw Error("Unexpected WSS retry at startup");
+    await page.waitForFunction(() => {
+      const stats = JSON.parse(document.querySelector("pre").textContent);
+      return stats.videoReceive === "Worker" && stats.renderer === "Worker Canvas2D";
+    });
     await page.evaluate(() => {
       window.oldGeneration = JSON.parse(document.querySelector("pre").textContent).generation;
       window.controlSocket.onmessage = null;
@@ -94,6 +113,33 @@ const fs = require("node:fs");
     await page.context().setOffline(false);
     await playing();
     console.log("WSS resumed after online event in", Date.now() - online, "ms");
+    // The Worker has already spent the single-use video ticket. An error must
+    // obtain a new stream and release the previous input session.
+    await page.getByTitle("入力を開始").click();
+    await page.waitForFunction(() => {
+      const stats = JSON.parse(document.querySelector("pre").textContent);
+      return stats.armed && stats.videoReceive === "Worker" && !!window.videoWorker;
+    });
+    await page.evaluate(() => {
+      window.oldGeneration = JSON.parse(document.querySelector("pre").textContent).generation;
+      window.videoWorker.dispatchEvent(new ErrorEvent("error"));
+    });
+    await playing();
+    await page.waitForFunction(() => {
+      const stats = JSON.parse(document.querySelector("pre").textContent);
+      return !stats.armed && stats.renderer.startsWith("Canvas2D");
+    });
+    console.log("Worker loss recovered using a fresh stream and disarmed input");
+    await page.evaluate(() => {
+      window.startGeneration = JSON.parse(document.querySelector("pre").textContent).generation;
+      window.congested = true;
+    });
+    await page.waitForFunction(() => {
+      const stats = JSON.parse(document.querySelector("pre").textContent);
+      return stats.generation === window.startGeneration && stats.height === 540 &&
+        document.querySelector("canvas")?.height === 540 && stats.renderFPS > 0;
+    }, null, {timeout:15000});
+    console.log("Canvas2D playback switched to 540p without reconnecting");
     await page.getByTitle("切断").click();
   } finally {
     await browser.close();

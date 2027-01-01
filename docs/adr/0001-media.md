@@ -4,4 +4,4 @@
 
 映像は C++20 と FFmpeg 8.0 shared（構成依存の LGPL/GPL）による AMF/NVENC を選択しました。SDK 直接リンクを避け、共通の D3D11 ハードウェアフレーム API を使います。ビルドによる機能差があるため probe が必要です。対象は Radeon PRO V710、A10、AV1 対応 NVIDIA です。
 
-WSS の第一候補は WebGL2 です。VideoFrame をテクスチャに渡す小さな実装を Chromium で試せ、WebGPU の external texture 実装を追加せずに Worker とメインの両方を共有できます。Canvas2D を互換経路とします。WebGPU との性能比較、端末 GPU 上のコピー数、電力、Android での動作は未計測です。WebGL2 という表示から物理 GPU 使用や復号支援を断定できません。
+低遅延 WSS の既定は Worker Canvas2D です。映像の受信・復号・描画を UI から分離します。手動選択の WebGL2 では、VideoFrame をテクスチャに渡す実装を Worker とメインで共有でき、Worker の描画待ちを 1 枚に制限できます。Canvas2D を互換経路とします。開発版では WebGPU の external texture も比較用に選べます。[仮想 GPU の測定](../Benchmark.md) と実機での性能は区別します。端末 GPU 上のコピー数、電力、Android での動作は未計測です。WebGL2 という表示から物理 GPU 使用や復号支援を断定できません。

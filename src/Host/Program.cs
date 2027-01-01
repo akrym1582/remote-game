@@ -140,8 +140,8 @@ app.MapPost("/api/login", (HttpContext c, Login body) =>
             linuxAudio = LinuxHost.Enabled && LinuxHost.Monitor != null,
             min = 2,
             max = 30,
-            heights = new[] { 720, 1080 },
-            fps = new[] { 30, 60 },
+            heights = new[] { 540, 720, 1080 },
+            fps = new[] { 30, 60, 90, 120 },
             ice = JsonSerializer.Deserialize<JsonElement>(b.Configuration["Ice"] ?? "[]")
         });
     }

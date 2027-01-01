@@ -27,19 +27,28 @@ export function renderer(
     paint = (f) => ctx.drawImage(f, 0, 0);
   }
   try {
-    if (choice === "Canvas2D" || (choice === "自動" && lowLatency)) useCanvas();
+    if (choice === "Canvas2D") useCanvas();
     else if (
       typeof Worker !== "undefined" &&
       typeof canvas.transferControlToOffscreen === "function"
     ) {
-      worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+      const glWorker = (worker = new Worker(new URL("./worker.ts", import.meta.url), {
+        type: "module",
+      }));
       const surface = canvas.transferControlToOffscreen();
-      worker.onerror = useCanvas;
-      worker.onmessage = () => {
-        busy = false;
-        if (!closed) shown();
+      glWorker.onerror = (event) => {
+        event.preventDefault();
+        if (worker === glWorker) useCanvas();
       };
-      worker.postMessage(surface, [surface]);
+      glWorker.onmessageerror = () => {
+        if (worker === glWorker) useCanvas();
+      };
+      glWorker.onmessage = () => {
+        if (closed || worker !== glWorker) return;
+        busy = false;
+        shown();
+      };
+      glWorker.postMessage(surface, [surface]);
       report("WebGL2 Worker");
     } else {
       paint = webgl(canvas);

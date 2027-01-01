@@ -36,8 +36,14 @@ func check(e error) {
 		os.Exit(1)
 	}
 }
-func read(r io.Reader) (int, media.Sample, error) {
-	var h [28]byte
+
+type source struct {
+	header [28]byte
+	opus   [4096]byte
+}
+
+func (src *source) read(r io.Reader) (int, media.Sample, error) {
+	h := src.header[:]
 	_, err := io.ReadFull(r, h[:])
 	if err != nil {
 		return 0, media.Sample{}, err
@@ -46,10 +52,27 @@ func read(r io.Reader) (int, media.Sample, error) {
 	if h[0] != 1 || h[1] < 1 || h[1] > 2 || n == 0 || n > 4194304 {
 		return 0, media.Sample{}, errors.New("frame")
 	}
-	s := media.Sample{Data: make([]byte, n), Duration: time.Duration(binary.LittleEndian.Uint32(h[20:])) * time.Microsecond}
+	s := media.Sample{Duration: time.Duration(binary.LittleEndian.Uint32(h[20:])) * time.Microsecond}
+	if h[1] == 2 {
+		if n > uint32(len(src.opus)) || (s.Duration != 10*time.Millisecond && s.Duration != 20*time.Millisecond) {
+			return 0, media.Sample{}, errors.New("opus")
+		}
+		// Pion copies the Opus payload synchronously in WriteSample.
+		s.Data = src.opus[:n]
+	} else {
+		// Video payloaders can retain parameter sets after WriteSample.
+		s.Data = make([]byte, n)
+	}
 	_, err = io.ReadFull(r, s.Data)
 	return int(h[1]), s, err
 }
+func feedback(report rtcp.ReceptionReport) map[string]uint32 {
+	return map[string]uint32{
+		"videoLoss":   (uint32(report.FractionLost)*100 + 128) / 256,
+		"videoJitter": report.Jitter / 90, // 90 kHz clock to ms
+	}
+}
+
 func main() {
 	r := bufio.NewReader(os.Stdin)
 	line, e := r.ReadBytes('\n')
@@ -62,21 +85,23 @@ func main() {
 	pc, e := webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{ICEServers: cfg.Ice})
 	check(e)
 	defer pc.Close()
-	tracks := map[int]*webrtc.TrackLocalStaticSample{}
-	add := func(id int, cap webrtc.RTPCodecCapability) {
-		t, e := webrtc.NewTrackLocalStaticSample(cap, cap.MimeType[0:5], "desktop")
-		check(e)
+	add := func(id int, t webrtc.TrackLocal) {
 		sender, e := pc.AddTrack(t)
 		check(e)
-		tracks[id] = t
 		go func() {
+			var lastReport time.Time
 			for {
 				packets, _, err := sender.ReadRTCP()
 				if err != nil {
 					return
 				}
 				for _, p := range packets {
-					switch p.(type) {
+					switch rr := p.(type) {
+					case *rtcp.ReceiverReport:
+						if id == 1 && len(rr.Reports) > 0 && time.Since(lastReport) >= 500*time.Millisecond {
+							lastReport = time.Now()
+							emit(feedback(rr.Reports[0]))
+						}
 					case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 						emit(map[string]bool{"key": true})
 					}
@@ -88,9 +113,17 @@ func main() {
 	if cfg.Codec == "H264" {
 		cap.SDPFmtpLine = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
 	}
-	add(1, cap)
+	clock, e := newVideoClock(cap.MimeType)
+	check(e)
+	video, e := webrtc.NewTrackLocalStaticRTP(cap, "video", "desktop")
+	check(e)
+	add(1, video)
+	var audio *webrtc.TrackLocalStaticSample
 	if cfg.Audio {
-		add(2, webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2})
+		audio, e = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
+			MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "desktop")
+		check(e)
+		add(2, audio)
 	}
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
 		if dc.Label() != "pad" {
@@ -113,11 +146,19 @@ func main() {
 		return
 	}
 	emit(map[string]any{"answer": pc.LocalDescription()})
+	var src source
 	for {
-		id, s, err := read(r)
-		if err != nil || tracks[id] == nil {
+		id, s, err := src.read(r)
+		if err != nil || (id == 2 && audio == nil) {
 			return
 		}
-		check(tracks[id].WriteSample(s))
+		if id == 2 {
+			check(audio.WriteSample(s))
+		} else {
+			captureMicros := binary.LittleEndian.Uint64(src.header[12:])
+			for _, packet := range clock.packets(s.Data, captureMicros) {
+				check(video.WriteRTP(packet))
+			}
+		}
 	}
 }

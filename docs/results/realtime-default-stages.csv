@@ -1,0 +1,17 @@
+launch,version,scene,profile,fps,seed,renderFPS,meanRenderFPS,grabP95,encodeP95,readP95,sendP95,decodeP95,drawP95,rtcIntervalP95,jitterBufferMs,drops,renderer
+1,old,idle,web-auto,60,42,60,,,,,,,,,,54,Canvas2D (desynchronized)
+2,new,idle,web-auto,60,42,14,10.5,5.781,13.85,117.71,1.565,6.1,1.1,,,6,WebGL2 Worker
+3,new,idle,web-auto,60,43,12,10.4,4.295,9.115,115.018,0.484,4.8,0.2,,,7,WebGL2 Worker
+4,old,idle,web-auto,60,43,60,,,,,,,,,,33,Canvas2D (desynchronized)
+5,new,idle,web-auto,60,44,12,10.8,3.764,8.298,112.277,0.646,3.9,0.2,,,5,WebGL2 Worker
+6,old,idle,web-auto,60,44,60,,,,,,,,,,37,Canvas2D (desynchronized)
+7,old,idle,web-auto,60,45,61,,,,,,,,,,26,Canvas2D (desynchronized)
+8,new,idle,web-auto,60,45,14,11.3,2.568,5.538,110.417,0.58,3.2,0.2,,,1,WebGL2 Worker
+9,old,motion,web-auto,60,42,58,,,,,,,,,,54,Canvas2D (desynchronized)
+10,new,motion,web-auto,60,42,25,27,5.427,9.15,23.717,0.536,6.2,0.2,,,469,WebGL2 Worker
+11,new,motion,web-auto,60,43,37.1,30.8,4.067,7.787,23.577,0.528,4.2,0.2,,,421,WebGL2 Worker
+12,old,motion,web-auto,60,43,58,,,,,,,,,,27,Canvas2D (desynchronized)
+13,new,motion,web-auto,60,44,31,23,5.246,9.733,23.67,0.393,6.9,0.2,,,533,WebGL2 Worker
+14,old,motion,web-auto,60,44,52,,,,,,,,,,56,Canvas2D (desynchronized)
+15,old,motion,web-auto,60,45,28,,,,,,,,,,94,Canvas2D (desynchronized)
+16,new,motion,web-auto,60,45,28.9,27.6,5.684,10.321,27.006,0.409,6.8,0.2,,,462,WebGL2 Worker

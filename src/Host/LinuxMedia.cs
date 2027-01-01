@@ -12,6 +12,7 @@ static class LinuxHost
         ? display : throw new InvalidOperationException("Local X11 DISPLAY required.");
     public static string? Monitor { get; } = Environment.GetEnvironmentVariable("RemoteGamePulseMonitor") is { } monitor &&
         monitor.EndsWith(".monitor", StringComparison.Ordinal) ? monitor : null;
+    public static string Encoder => Environment.GetEnvironmentVariable("RemoteGameEncoder") ?? "auto";
     public static bool Supports(Settings s) => s.Mode is "WSS" or "RTC" && s.Codec == "H264" && s.Display == 0 && (!s.Audio || Monitor != null);
 }
 
@@ -46,8 +47,8 @@ sealed class LinuxCapture : IDisposable
     readonly Ffmpeg? ffmpeg;
     readonly Stream stream;
     readonly byte[] tag = new byte[11];
-    byte[] payload = new byte[65536];
-    readonly MemoryStream frame = new(65536);
+    byte[] payload = new byte[65536], spare = new byte[65536];
+    MemoryStream frame = new(65536), other = new(65536);
     byte[] parameters = [];
     bool header;
     int lengthSize;
@@ -62,18 +63,42 @@ sealed class LinuxCapture : IDisposable
             return;
         }
         var input = (LinuxInput)desktop;
-        ffmpeg = new("-f", "x11grab", "-framerate", s.Fps.ToString(), "-video_size",
-            $"{input.Width}x{input.Height}", "-i", LinuxHost.Display, "-an",
-            "-vf", $"scale={s.Height * 16 / 9}:{s.Height},setsar=1", "-pix_fmt", "yuv420p",
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-threads", "4",
-            "-b:v", $"{s.Target}M", "-maxrate", $"{s.Target}M", "-bufsize", $"{s.Target * 250}k",
-            "-g", Math.Max(1, s.Fps / 2).ToString(), "-flush_packets", "1", "-f", "flv", "-flvflags", "no_duration_filesize", "pipe:1");
+        ffmpeg = new(VideoArguments(s, input.Width, input.Height, LinuxHost.Display, LinuxHost.Encoder));
         stream = ffmpeg.Output;
     }
 
-    // The caller awaits the send before Next reuses this packet.
+    internal static string[] VideoArguments(Settings s, int width, int height, string display, string encoder)
+    {
+        string scale = $"scale={s.Height * 16 / 9}:{s.Height}:flags=fast_bilinear,setsar=1";
+        string[] device = encoder == "vaapi" ? ["-vaapi_device", "/dev/dri/renderD128"] : [];
+        string[] codec = encoder switch
+        {
+            "nvenc" => ["-vf", scale, "-pix_fmt", "nv12", "-c:v", "h264_nvenc", "-preset", "p2",
+                "-profile:v", "baseline", "-tune", "ull", "-zerolatency", "1", "-rc-lookahead", "0", "-delay", "0", "-rc", "cbr"],
+            "vaapi" => ["-vf",
+                $"format=nv12,hwupload,scale_vaapi=w={s.Height * 16 / 9}:h={s.Height},setsar=1",
+                "-c:v", "h264_vaapi", "-profile:v", "constrained_baseline", "-async_depth", "1", "-rc_mode", "CBR"],
+            "auto" or "x264" => ["-vf", scale, "-pix_fmt", "yuv420p", "-c:v", "libx264",
+                "-preset", "ultrafast", "-tune", "zerolatency", "-threads", "3"],
+            _ => throw new ArgumentException("Unsupported encoder")
+        };
+        return [..device, "-filter_threads", "2", "-thread_queue_size", "1", "-f", "x11grab",
+            "-framerate", s.Fps.ToString(), "-video_size", $"{width}x{height}", "-i", display, "-an",
+            ..codec, "-bf", "0", "-b:v", $"{s.Target}M", "-maxrate", $"{s.Target}M",
+            "-bufsize", $"{s.Target * 250}k", "-g", (s.Fps / 2).ToString(), "-fps_mode", "passthrough",
+            "-flush_packets", "1", "-f", "flv", "-flvflags", "no_duration_filesize", "pipe:1"];
+    }
+
+    internal void SwapSlots()
+    {
+        (payload, spare) = (spare, payload);
+        (frame, other) = (other, frame);
+    }
+
+    // Two independent slots for capture and the single outstanding send.
     public async Task<(Memory<byte> Packet, bool Key)> Next(CancellationToken token)
     {
+        SwapSlots();
         if (!header)
         {
             var file = new byte[13];
@@ -168,21 +193,19 @@ sealed class LinuxCapture : IDisposable
 
     public void Dispose() => ffmpeg?.Dispose();
 
-    public static async Task Sound(Func<Memory<byte>, Task> send, CancellationToken token)
+    public static async Task Sound(Func<Memory<byte>, Task> send, int duration, CancellationToken token)
     {
-        using var source = new Ffmpeg("-f", "pulse", "-fragment_size", "3840", "-i", LinuxHost.Monitor ?? throw new InvalidOperationException("PulseAudio monitor required."),
+        using var source = new Ffmpeg("-f", "pulse", "-fragment_size", (duration * 192).ToString(), "-i", LinuxHost.Monitor ?? throw new InvalidOperationException("PulseAudio monitor required."),
             "-ac", "2", "-ar", "48000", "-f", "s16le", "-flush_packets", "1", "pipe:1");
         using var encoder = OpusCodecFactory.CreateEncoder(48000, 2, OpusApplication.OPUS_APPLICATION_RESTRICTED_LOWDELAY);
         encoder.Bitrate = 96000;
-        var bytes = new byte[3840];
-        var pcm = new short[1920];
+        var bytes = new byte[duration * 192];
         var dst = new byte[Wire.HeaderSize + 4000];
         while (true)
         {
             await source.Output.ReadExactlyAsync(bytes, token);
-            for (int i = 0; i < pcm.Length; i++)
-                pcm[i] = BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(2 * i));
-            int size = encoder.Encode(pcm, 960, dst.AsSpan(Wire.HeaderSize), 4000);
+            var pcm = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(bytes);
+            int size = encoder.Encode(pcm, duration * 48, dst.AsSpan(Wire.HeaderSize), 4000);
             await send(dst.AsMemory(0, Wire.HeaderSize + size));
         }
     }

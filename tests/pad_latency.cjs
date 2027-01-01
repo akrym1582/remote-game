@@ -14,6 +14,12 @@ const current = require("node:fs").readFileSync(path, "utf8");
       const page = await browser.newPage();
       await page.setContent("<body>Test</body>");
       await page.bringToFront();
+      // A newly opened Xvfb tab can still receive a resize or focus change,
+      // which correctly disarms the application. Let the viewport settle
+      // before arming either build. Keep all release handlers active.
+      await page.waitForFunction(() => document.hasFocus() && document.visibilityState === "visible");
+      await page.evaluate(() => new Promise(done =>
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
       page.on("pageerror", error=>console.error(error));
       const js = ts.transpileModule(old ? baseline : current, {
         compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}
