@@ -2,7 +2,7 @@
 
 [方式別の遅延早見表](Latency.md) で普段の反応と、遅れが大きいときの値を比較できます。
 
-Windows alpha.4 または Linux linux.4 のホストと同梱の Web または desktop.4 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
+Windows alpha.5 または Linux linux.5 のホストと同梱の Web または desktop.5 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
 
 ## まず試す設定
 
@@ -62,9 +62,9 @@ P95 は小さい順に並べたとき、全体の 95% がその値以下にな�
 
 ホストの `hostMs`、デスクトップの `decodeMs` と `drawMs`、ブラウザの `decodeP95Ms` などは直近最大 240 件の値です。WebRTC の `rtcIntervalDecodeP95Ms` は各区間の平均復号時間を集計します。処理は並行するため各 P95 を足しても体感遅延は求められません。比較には入力から画面変化までを測った値を使います。
 
-## 開発ブランチの追加設定
+## 試験版の追加設定
 
-以下は alpha.4 / linux.4 / desktop.4 公開後の変更です。ホストとネイティブライブラリは必ず同じ版を組み合わせてください。低遅延 WSS の既定は Worker Canvas2D のままです。
+以下は alpha.5 / linux.5 / desktop.5 での追加機能です。ホストとネイティブライブラリは必ず同じ版を組み合わせてください。低遅延 WSS の既定は Worker Canvas2D のままです。
 
 - ホストの統計 `hostMs.queue` はエンコード済みフレーム取得から送信処理に進めるまでの時間です。実際の送信処理は `send` に記録します。ネットワーク内の滞留や画面表示待ちは含みません。
 - Windows と X11 の要求駆動の取得では、送信に 25 ms または 1.5 フレームの長い方を超える時間がかかると、約 500 ms の間、最大で設定 FPS の半分程度に送出を抑えます。送信待ちが 1 フレームを超えた映像は捨て、次のキーフレームから再開します。Wayland など連続出力する経路は従来どおり読み出しを続けます。
