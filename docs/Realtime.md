@@ -2,7 +2,7 @@
 
 [方式別の遅延早見表](Latency.md) で普段の反応と、遅れが大きいときの値を比較できます。
 
-linux.4 のホストと同梱の Web または desktop.4 を組み合わせる手順です。Windows ホスト alpha.2 は新しい設定に未対応です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
+Windows alpha.3 または Linux linux.4 のホストと同梱の Web または desktop.4 を組み合わせる手順です。配布版を初めて使う場合は [Windows](https://github.com/akrym1582/remote-game#readme)・[Linux](LinuxHost.md)・[デスクトップ](Desktop.md) の導入手順から始めてください。
 
 ## まず試す設定
 

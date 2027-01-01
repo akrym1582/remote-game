@@ -123,3 +123,7 @@ Web・Linux ホストは v0.1.0-linux.3、デスクトップ版は v0.1.0-deskto
 ## linux.4 / desktop.4
 
 配布リンクと低遅延設定の対応バージョンを更新。Windows ホストは alpha.2 のまま。
+
+## Windows alpha.3
+
+vX.Y.Z-alpha.N タグで Windows x64 ホストをビルドし、テストと DLL 読み込みを確認後、未署名 ZIP と SHA256SUMS.txt を GitHub Release に公開する CI を追加。GPU 実機、署名、ドライバー導入は対象外。

@@ -1,0 +1,79 @@
+name: Windows host release
+on:
+  push:
+    tags: ['v*-alpha.*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/Rtc/go.mod
+          cache-dependency-path: src/Rtc/go.sum
+      - name: Verify FFmpeg 8.0 shared SDK
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-02-28-12-59/ffmpeg-n8.0.1-66-g27b8d1a017-win64-lgpl-shared-8.0.zip'
+          curl.exe -fLsS --retry 3 -o sdk.zip $url
+          if ((Get-FileHash sdk.zip).Hash -ne 'e7b1087c310cf8b91f5467b8ada6d7e47ce26f2777efa2317c7cc271087e5100') { throw 'SDK checksum mismatch' }
+          Expand-Archive sdk.zip sdk
+          $sdk = (Get-Item sdk/*/include/libavcodec/avcodec.h).Directory.Parent.Parent.FullName
+          "FFMPEG=$sdk" >> $env:GITHUB_ENV
+          "$sdk/bin" >> $env:GITHUB_PATH
+      - run: dotnet restore --locked-mode
+      - run: ./tools/Build-All.ps1
+      - working-directory: src/Web
+        run: npx playwright install chromium
+      - run: ./tools/Test-All.ps1
+      - name: Check packaged host and native dependencies
+        working-directory: artifacts
+        shell: pwsh
+        run: |
+          $zip = 'remote-game-win-x64-unsigned.zip'
+          Expand-Archive $zip check
+          foreach ($file in 'Host.exe','Host.dll','rtc.exe','RemoteMedia.dll','Nefarius.ViGEm.Client.dll','wwwroot/index.html') {
+            if (!(Get-Item "check/$file").Length) { throw "Missing $file" }
+          }
+          $lib = [Runtime.InteropServices.NativeLibrary]::Load((Resolve-Path check/RemoteMedia.dll).Path)
+          [Runtime.InteropServices.NativeLibrary]::Free($lib)
+          "$((Get-FileHash $zip).Hash.ToLower())  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-host
+          path: |
+            artifacts/remote-game-win-x64-unsigned.zip
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-host
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || exit 1
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$TAG" remote-game-win-x64-unsigned.zip SHA256SUMS.txt \
+            --verify-tag --prerelease --latest=false --title "Remote Game $TAG | Windows x64 ホスト" \
+            --notes "Assets の remote-game-win-x64-unsigned.zip を展開し、[導入手順](https://github.com/$GH_REPO/blob/$TAG/README.md) を参照してください。Windows 11 x64、.NET 10、FFmpeg 8.0 shared、対応 GPU が必要です。
+
+          Web 画面と WebRTC を同梱。低遅延 WSS は Worker Canvas2D が既定です。導入済みの ViGEmBus を自動選択します。ドライバーと IIS プロキシは含みません。未署名の試験版で、実 GPU での配信は未検証です。"
