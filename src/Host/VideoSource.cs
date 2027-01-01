@@ -12,7 +12,7 @@ sealed class VideoSource(IDesktopInput? desktop) : IDisposable
     public double? CaptureMs => windows?.CaptureMs ?? native?.CaptureMs;
     public double? EncodeMs => windows?.EncodeMs ?? native?.EncodeMs;
 
-    public async ValueTask<(Memory<byte> Packet, bool Key)> Read(Settings plan, bool key, CancellationToken token)
+    public async ValueTask<(Memory<byte> Packet, bool Key)> Read(Settings plan, bool key, bool interactive, CancellationToken token)
     {
         if (desktop == null)
         {
@@ -25,7 +25,7 @@ sealed class VideoSource(IDesktopInput? desktop) : IDisposable
                 key = true;
             }
             active = plan;
-            return (windows.NextPacket(key, plan.Target), windows.Key);
+            return (windows.NextPacket(key, plan.Target, interactive), windows.Key);
         }
         if (desktop is LinuxInput && !fallback && LinuxHost.Encoder == "auto" && File.Exists(X11Grab.PathName))
         {
@@ -33,7 +33,7 @@ sealed class VideoSource(IDesktopInput? desktop) : IDisposable
             {
                 native ??= new X11Grab();
                 Device = "X11 XDamage / libx264";
-                var frame = await native.Next(plan, key, token);
+                var frame = await native.Next(plan, key, interactive, token);
                 active = plan;
                 return frame;
             }

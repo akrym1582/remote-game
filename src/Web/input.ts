@@ -43,7 +43,7 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
     if (!enabled || s.stable || !s.pad || padTimer !== undefined) return;
     padTimer = setInterval(() => {
       if (enabled) sendPad(performance.now());
-    }, 5);
+    }, 4);
   }
   window.addEventListener("gamepadconnected", fastPoll, opts);
   function arm() {
@@ -149,8 +149,8 @@ export function controls(el: HTMLElement, s: Settings, send: (p: Uint8Array) => 
       const e = event as PointerEvent;
       move(e);
       if (!pos || s.stable || motionTimer !== undefined) return;
-      // Send the leading event immediately, coalesce bursts below 200 Hz.
-      const delay = 5 - (performance.now() - lastMotion);
+      // Send the leading event immediately, coalesce bursts within the combined 500 packets/s budget.
+      const delay = (padTimer !== undefined ? 6 : 4) - (performance.now() - lastMotion);
       if (delay <= 0) flushMotion();
       else motionTimer = setTimeout(flushMotion, Math.ceil(delay));
     },

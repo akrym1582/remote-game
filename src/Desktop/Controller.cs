@@ -83,7 +83,7 @@ sealed class Controller : IDisposable
     {
         if (stopMotors != 0 && now >= stopMotors) Rumble(0);
         if (now < poll) return null;
-        poll = now + 5;
+        poll = now + 4;
         bool found = Read(now, out var report);
         if (!found && !active) return null;
         active = found;

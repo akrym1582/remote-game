@@ -3,6 +3,8 @@
 #include <array>
 #include <chrono>
 #include <d3d11.h>
+#include <dxgi1_2.h>
+#include <thread>
 #include <memory>
 #include <string>
 #include <windows.h>
@@ -44,6 +46,16 @@ struct Session {
   int codec, h, fps, rate;
   int64_t seq = 0;
   bool amd;
+  ComPtr<IDXGIOutputDuplication> duplication;
+  ComPtr<ID3D11Texture2D> desktop;
+  ComPtr<ID3D11DeviceContext> copyContext;
+  std::chrono::steady_clock::time_point previous{};
+  int advance = 0;
+  bool tightVBV = false;
+  static bool enabled(const wchar_t *name) {
+    wchar_t value[2]{};
+    return GetEnvironmentVariableW(name, value, 2) == 1 && value[0] == L'1';
+  }
   wchar_t info[256]{};
   ~Session() {
     avcodec_free_context(&encoder);
@@ -122,7 +134,33 @@ struct Session {
     ((AVD3D11VAFramesContext *)out->hwctx)->BindFlags =
         D3D11_BIND_RENDER_TARGET;
     check(av_hwframe_ctx_init(pool));
+    tightVBV = enabled(L"RG_ONE_FRAME_VBV");
     configure(mbps);
+    // Use the same display and FFmpeg hardware device as the probe. The
+    // frame pool keeps the device alive after releasing the filter graph.
+    if (enabled(L"RG_DXGI_DIRECT")) {
+      ComPtr<IDXGIOutput> output;
+      ComPtr<IDXGIOutput1> output1;
+      check(adapter->EnumOutputs(screen, &output));
+      check(output.As(&output1));
+      D3D11_TEXTURE2D_DESC desc{};
+      desc.Width = src->width;
+      desc.Height = src->height;
+      desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+      desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+      desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+      check(hw->device->CreateTexture2D(&desc, nullptr, &desktop));
+      copyContext = hw->device_context;
+      av_frame_unref(src);
+      avfilter_graph_free(&graph);
+      sink = nullptr;
+      check(output1->DuplicateOutput(hw->device, &duplication));
+      DXGI_OUTDUPL_DESC mode{};
+      duplication->GetDesc(&mode);
+      if (mode.Rotation != DXGI_MODE_ROTATION_IDENTITY ||
+          mode.ModeDesc.Width != desc.Width || mode.ModeDesc.Height != desc.Height)
+        throw -1;
+    }
     av_frame_unref(src); // discard the probe, which predates encoder startup
   }
   void configure(int mbps) {
@@ -146,7 +184,7 @@ struct Session {
     e->gop_size = fps;
     e->max_b_frames = 0;
     e->bit_rate = e->rc_max_rate = mbps * 1000000;
-    e->rc_buffer_size = 2 * e->bit_rate / fps;
+    e->rc_buffer_size = (tightVBV ? 1 : 2) * e->bit_rate / fps;
     e->colorspace = AVCOL_SPC_BT709;
     e->color_primaries = AVCOL_PRI_BT709;
     e->color_trc = AVCOL_TRC_BT709;
@@ -178,6 +216,8 @@ struct Session {
     rate = mbps;
   }
   int read(uint8_t *buf, int cap, int force, int mbps, int *key) {
+    bool interactive = force == 2;
+    force &= 1;
     HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
     if (!desk)
       throw -1;
@@ -195,15 +235,42 @@ struct Session {
     using Clock = std::chrono::steady_clock;
     auto start = Clock::now();
     grabMs = encodeMs = 0;
-    int result = av_buffersink_get_frame(sink, src);
-    if (result == AVERROR(EAGAIN))
-      return 0;
-    check(result);
+    if (duplication) {
+      if (previous != Clock::time_point{}) {
+        int period = 1000000 / fps;
+        int next = interactive && fps <= 60 ? period / 4 : 0;
+        period += advance - next;
+        advance = next;
+        std::this_thread::sleep_until(previous + std::chrono::microseconds(period));
+      }
+      DXGI_OUTDUPL_FRAME_INFO frame{};
+      ComPtr<IDXGIResource> resource;
+      HRESULT hr = duplication->AcquireNextFrame(16, &frame, &resource);
+      if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+        if (previous == Clock::time_point{} ||
+            (!force && Clock::now() - previous < std::chrono::milliseconds(100)))
+          return 0;
+      } else {
+        check(hr);
+        // Never keep a duplication surface past ReleaseFrame. The reusable
+        // GPU copy also supports forced IDRs on an unchanged desktop.
+        ComPtr<ID3D11Texture2D> tex;
+        HRESULT query = resource.As(&tex);
+        if (SUCCEEDED(query)) copyContext->CopyResource(desktop.Get(), tex.Get());
+        check(duplication->ReleaseFrame());
+        check(query);
+      }
+      previous = Clock::now();
+    } else {
+      int result = av_buffersink_get_frame(sink, src);
+      if (result == AVERROR(EAGAIN)) return 0;
+      check(result);
+    }
     auto captured = Clock::now();
     grabMs = std::chrono::duration<double, std::milli>(captured - start).count();
     av_frame_unref(dst);
     check(av_hwframe_get_buffer(pool, dst, 0));
-    auto input = (ID3D11Texture2D *)src->data[0];
+    auto input = desktop ? desktop.Get() : (ID3D11Texture2D *)src->data[0];
     auto output = (ID3D11Texture2D *)dst->data[0];
     auto slice = (UINT)(uintptr_t)src->data[1];
     ID3D11VideoProcessorInputView *iv = nullptr;

@@ -178,7 +178,7 @@ try
         {
             Move(latest);
             motion = null;
-            nextMotion = now + 4;
+            nextMotion = now + (controller == null ? 3 : 6);
         }
         controller?.Pump(now);
         if (armed && now >= heartbeat) { Send([1, 1]); heartbeat = now + 100; }
@@ -222,7 +222,7 @@ try
         if (player.NeedKey && now >= keyRequest)
         {
             Send("{\"key\":true}"u8.ToArray(), WebSocketMessageType.Text);
-            keyRequest = now + 250;
+            keyRequest = now + 100;
         }
         if (!nextVideo.IsCompleted && !nextMessage.IsCompleted && nextAudio?.IsCompleted != true)
             arrival.WaitOne(1);

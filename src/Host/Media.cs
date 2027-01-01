@@ -31,10 +31,10 @@ public sealed class Capture : IDisposable
     public byte[] Next(bool force, int rate) => NextPacket(force, rate)[Wire.HeaderSize..].ToArray();
 
     // Alternate slots. One packet can still be in transit during the next read.
-    internal Memory<byte> NextPacket(bool force, int rate)
+    internal Memory<byte> NextPacket(bool force, int rate, bool interactive = false)
     {
         (buffer, spare) = (spare, buffer);
-        int size = Read(handle, ref buffer[Wire.HeaderSize], buffer.Length - Wire.HeaderSize, force ? 1 : 0, rate, out int key);
+        int size = Read(handle, ref buffer[Wire.HeaderSize], buffer.Length - Wire.HeaderSize, force ? 1 : interactive ? 2 : 0, rate, out int key);
         if (size < 0)
             throw new IOException("desktop");
         Timing(handle, out var grab, out var encode);

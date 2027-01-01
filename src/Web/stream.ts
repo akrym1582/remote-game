@@ -375,7 +375,7 @@ export class Stream {
   private lastKeyRequest = -Infinity;
   private requestKey() {
     const now = performance.now();
-    if (now - this.lastKeyRequest < 200) return;
+    if (now - this.lastKeyRequest < (this.s.stable ? 200 : 100)) return;
     this.lastKeyRequest = now;
     this.message({ key: true });
   }

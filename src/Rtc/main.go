@@ -80,6 +80,9 @@ func main() {
 	var cfg setup
 	check(json.Unmarshal(line, &cfg))
 	var se webrtc.SettingEngine
+	// Nominate viable direct NAT paths earlier, retaining host priority and TURN.
+	se.SetSrflxAcceptanceMinWait(150 * time.Millisecond)
+	se.SetPrflxAcceptanceMinWait(300 * time.Millisecond)
 	se.SetIncludeLoopbackCandidate(os.Getenv("RTC_LOCAL_TEST") == "1")
 	check(se.SetEphemeralUDPPortRange(50000, 50049))
 	pc, e := webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{ICEServers: cfg.Ice})

@@ -223,3 +223,29 @@ CHROMIUM=/usr/bin/chromium SOFTWARE_WEBGPU=1 LP_NUM_THREADS=3 \
 ```
 
 今回の仮想画面では Mesa 25.0.7 のソフトウェア Vulkan ライブラリの検索先もテストプロセスに設定しました。WebGPU アダプターは各起動で SwiftShader と確認しました。SOFTWARE_WEBGPU は使い捨てのローカル試験でのみソフトウェア描画用のブラウザオプションを有効にします。普段のブラウザには設定しないでください。指定を省略すると既定の GPU 選択を使います。対象の方式を利用できない場合、測定をエラーで停止します。
+
+## UDP の遅延・損失を加えた比較
+
+[測定結果](Latency.md#udp-loss) の旧版は Windows alpha.4 と同じコミット `6aa82fe` の Linux ビルドです。デスクトップは WebRTC 直結、ブラウザは同一マシンの TURN/TCP です。Chromium は直接接続時に再生開始を確認できず 15 秒でタイムアウトしたため、両版とも中継経由に固定し、開始時と終了時に経路を検査しました。
+
+テスト専用の [Pion ネットワークアダプター](../tests/netlab/link.go) を一時ビルドしたホストの rtc にだけ組み込みます。暗号化済みの映像 UDP データグラムを FIFO で送出し、再送を含め指定確率で独立に破棄します。ブラウザでは中継サーバーまでの UDP 区間が対象です。音声は無効です。操作用 WSS、RTCP、ICE、TURN の TCP 区間には追加遅延を入れません。20 ms は映像片道の追加待ちで、RTT の指定ではありません。帯域制限、連続ロス、実 WAN の再現は含みません。無負荷条件も同じアダプターを通します。100 パケットごとに件数を記録し、試行ごとに最終記録までの損失を確認します。映像内容やキーの値は保存しません。
+
+1. Linux x64 の別々の作業ツリーで新旧それぞれのホストとデスクトップをビルドします。X11 ネイティブ取得、H.264、libx264、CPU 復号、SDL2、Chromium を使用します。配布物と区別した試験専用コピーを用意し、ホスト側には同じ版の Web を配置します。
+2. 新版のルートで以下を実行します。`OLD_SRC` は旧ソースのルート、ほかの変数は展開済みの試験用ディレクトリです。結果用フォルダー名は未使用のものにしてください。
+
+```bash
+bash tests/netlab/build.sh "$OLD_HOST" "$OLD_SRC"
+bash tests/netlab/build.sh "$NEW_HOST"
+(cd src/Rtc && go build -o relay testdata/relay.go)
+export CHROMIUM=/usr/bin/chromium RTC_LOCAL_TEST=1
+bash tests/netlab/run.sh desktop-run "$OLD_HOST" "$OLD_CLIENT" "$NEW_HOST" "$NEW_CLIENT"
+WEB_ONLY=1 bash tests/netlab/run.sh browser-run "$OLD_HOST" "$OLD_CLIENT" "$NEW_HOST" "$NEW_CLIENT"
+python3 tests/netlab/report.py desktop-run > desktop.csv
+python3 tests/netlab/report.py browser-run > browser.csv
+xvfb-run -a node tests/pad_latency.cjs > pad.csv
+```
+
+3. 仮想画面 1280×720、60 fps 設定、動く合成映像で、仮想キー投入から端末の画素変化までを測定します。各起動で冒頭 4 回を除き 50 件。乱数種 42 は旧→新、43 は新→旧の順です。各条件 100 件をまとめ、昇順の 50、95、99 番目を表示します。試行間でパケット数やフレームの区切りは異なります。同じ乱数種でも同じフレームを落とす保証はありません。P99 は少数の外れ値に左右されます。
+4. 集計スクリプトの標準エラーには片道遅延、千分率のロス設定、版、P50、P95、P99、100 ms 超の件数、破棄数、対象パケット数を出力します。[初回の調整中データ](results/udp-pilot.csv) は入力時の取得周期を補正する前の別測定です。最終比較には含めていません。
+
+ブラウザの既定描画に対する追加試験は `bash tests/netlab/wss.sh wss-run "$OLD_HOST" "$NEW_HOST"` です。Worker での映像受信と Canvas2D 描画を検査します。ローカル WSS に UDP の障害注入は適用されません。初回の種 42、43 で P95 が悪化したため、逆順の種 44、45 も追加し、計 4 起動・各版 200 件を集計しています。

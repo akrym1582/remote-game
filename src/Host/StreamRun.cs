@@ -18,7 +18,7 @@ sealed class StreamRun(Settings s, int generation)
     readonly Quality quality = new(LinuxHost.UsesPortal ? s with { AdaptiveResolution = false } : s);
     int force = 1, rumble, rtcLoss, rtcJitter;
     volatile bool streaming;
-    long sent;
+    long sent, lastInput = -1000000, congestedUntil;
     double encode = -1, wait;
     string gpu = "N/A";
     Broker? input;
@@ -185,7 +185,10 @@ sealed class StreamRun(Settings s, int generation)
             if (obj.TryGetProperty("pad", out var pad))
             {
                 if (streaming)
+                {
                     input?.Handle(pad.GetBytesFromBase64(), true);
+                    Interlocked.Exchange(ref lastInput, Micros);
+                }
             }
             else if (obj.TryGetProperty("videoLoss", out var loss))
             {
@@ -218,7 +221,10 @@ sealed class StreamRun(Settings s, int generation)
             if (p[0] == 1)
             {
                 if (streaming)
+                {
                     input!.Handle(p);
+                    if (size > 1 && p[1] >= 3) Interlocked.Exchange(ref lastInput, Micros);
+                }
                 continue;
             }
             var msg = JsonSerializer.Deserialize<JsonElement>(p);
@@ -243,7 +249,7 @@ sealed class StreamRun(Settings s, int generation)
                 height = quality.Current.Height,
                 stale,
                 hostMs = new { grab = grabTime.Snapshot(), encode = encodeTime.Snapshot(),
-                    read = readTime.Snapshot(), send = sendTime.Snapshot() },
+                    queue = queueTime.Snapshot(), read = readTime.Snapshot(), send = sendTime.Snapshot() },
                 gpu,
                 encode = encode < 0 ? (double?)null : encode,
                 wait,
@@ -253,7 +259,7 @@ sealed class StreamRun(Settings s, int generation)
         }
     }
     long Micros => clock.Elapsed.Ticks / 10;
-    readonly Timings grabTime = new(), encodeTime = new(), sendTime = new(), readTime = new();
+    readonly Timings queueTime = new(), grabTime = new(), encodeTime = new(), sendTime = new(), readTime = new();
     int stale, backlog;
     async Task VideoSend(ReadOnlyMemory<byte> packet)
     {
@@ -261,7 +267,11 @@ sealed class StreamRun(Settings s, int generation)
         await Send(packet);
         wait = (Micros - start) / 1000d;
         sendTime.Record(wait);
-        if (wait > Math.Max(35, 2000d / s.Fps)) Interlocked.Exchange(ref backlog, 1);
+        if (wait > Math.Max(25, 1500d / s.Fps))
+        {
+            Interlocked.Exchange(ref backlog, 1);
+            Interlocked.Exchange(ref congestedUntil, Micros + 500000);
+        }
     }
 
     async Task Frames()
@@ -280,10 +290,16 @@ sealed class StreamRun(Settings s, int generation)
                 // another timer or read ahead when the network is backlogged.
                 if (writing.IsCompleted || (source.Pull && Micros - started > budget))
                     await writing;
+                if (source.Pull && Micros < Interlocked.Read(ref congestedUntil))
+                {
+                    await writing;
+                    int pause = (int)((started + 2 * budget - Micros) / 1000);
+                    if (pause > 0) await Task.Delay(pause, Token);
+                }
                 long before = Micros;
                 bool request = Interlocked.Exchange(ref force, 0) != 0;
                 var plan = quality.Current;
-                var (packet, key) = await source.Read(plan, request || needKey, Token);
+                var (packet, key) = await source.Read(plan, request || needKey, before - Interlocked.Read(ref lastInput) < budget, Token);
                 long end = Micros;
                 gpu = source.Device;
                 readTime.Record((end - before) / 1000d);
@@ -309,7 +325,9 @@ sealed class StreamRun(Settings s, int generation)
                     continue;
                 }
                 await writing;
-                if (Micros - end > 2 * budget || (needKey && !key))
+                long queued = Micros - end;
+                queueTime.Record(queued / 1000d);
+                if (queued > (source.Pull ? budget : 2 * budget) || (needKey && !key))
                 {
                     needKey = true;
                     stale++;
