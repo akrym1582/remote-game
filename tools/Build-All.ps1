@@ -25,5 +25,15 @@ if ($BundleFFmpeg) {
     . "$PSScriptRoot/WindowsFFmpeg.ps1"
     Copy-WindowsFFmpegRuntime $env:FFMPEG $target -Capture
 }
+$archive = "$PWD/artifacts/HIDMaestro-v2.4.5.zip"
+Invoke-WebRequest 'https://github.com/hifihedgehog/HIDMaestro/releases/download/v2.4.5/HIDMaestro-v2.4.5.zip' -OutFile $archive
+if ((Get-FileHash $archive).Hash -ne '2841509473687f247d3b85dfd4664975562ac0a6cb7463d01d7ce66ebdb12d12') {
+    throw 'Unexpected HIDMaestro archive hash'
+}
+$maestro = "$PWD/artifacts/HIDMaestro-v2.4.5"
+Expand-Archive $archive $maestro -Force
+dotnet publish src/MaestroBroker -r win-x64 -c Release --self-contained false -o "$target/Maestro" "-p:MaestroSdk=$maestro/HIDMaestro.Core.dll"
+Copy-Item "$maestro/LICENSE","$maestro/THIRD-PARTY-NOTICES.txt" "$target/Maestro" -Force
+& "$target/Maestro/MaestroBroker.exe" --self-test
 Compress-Archive "$target/*" artifacts/remote-game-win-x64-unsigned.zip -Force
 if ($Drivers) { & "$PSScriptRoot/Build-Drivers.ps1" }

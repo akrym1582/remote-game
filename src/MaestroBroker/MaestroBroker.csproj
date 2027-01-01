@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Host/GamepadBackend.cs;../Host/PadServer.cs" />
+    <Reference Include="HIDMaestro.Core" HintPath="$(MaestroSdk)" />
+  </ItemGroup>
+  <Target Name="VerifySdk" BeforeTargets="ResolveAssemblyReferences">
+    <GetFileHash Files="$(MaestroSdk)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="SdkHash" />
+    </GetFileHash>
+    <Error Condition="'$(SdkHash)' != 'C6D26CDD10A7B5D282EE5EDCE79E9B20DD6820F236C52DAF6A9CD95CC6A01CC1'" Text="Use the root HIDMaestro.Core.dll from HIDMaestro-v2.4.5.zip (-p:MaestroSdk=absolute-path)." />
+  </Target>
+</Project>

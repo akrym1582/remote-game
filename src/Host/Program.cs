@@ -238,6 +238,7 @@ using var watch = new Timer(_ =>
         }
     }
 }, null, 1000, 1000);
+MaestroLauncher.Start();
 app.Run();
 
 record Login(string Password);

@@ -19,6 +19,7 @@ public sealed class LinuxPad : IGamepadBackend
     nint handle;
     readonly int[] previous = new int[20];
     readonly int[] values = new int[20];
+    public string Name => "uinput";
     public bool Ready => handle != 0;
 
     public LinuxPad()

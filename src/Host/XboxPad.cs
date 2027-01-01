@@ -10,12 +10,13 @@ sealed class XboxPad : IGamepadBackend
     readonly Action<int> rumble;
     public bool Ready { get; private set; }
 
-    public static IGamepadBackend Select(string? mode, Func<IGamepadBackend> xbox, Func<IGamepadBackend> hid)
+    public string Name => "Xbox 360";
+    public bool SupportsRumble => true;
+
+    public static bool BusAvailable()
     {
-        if (mode == "1") return xbox();
-        if (mode is not (null or "" or "auto")) return hid();
-        try { return xbox(); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { return hid(); }
+        try { using var client = new ViGEmClient(); return true; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
     }
 
     public XboxPad(Action<int> rumble)

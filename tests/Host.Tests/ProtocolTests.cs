@@ -40,6 +40,7 @@ public class ProtocolTests
     }
     class Fake : IGamepadBackend
     {
+        public string Name => "Test pad";
         public byte[] State = []; public bool Ready => true;
         public void Write(byte[] p) => State = p;
         public void Dispose()

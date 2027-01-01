@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'src/Host/**'
+      - 'src/MaestroBroker/**'
       - 'src/Media/**'
       - 'tools/Build-All.ps1'
       - 'tools/WindowsFFmpeg.ps1'
@@ -47,9 +48,11 @@ jobs:
         run: |
           $zip = 'remote-game-win-x64-unsigned.zip'
           Expand-Archive $zip check
-          foreach ($file in 'Host.exe','Host.dll','rtc.exe','RemoteMedia.dll','Nefarius.ViGEm.Client.dll','wwwroot/index.html','avcodec-62.dll','avutil-60.dll','avfilter-11.dll','avformat-62.dll','swresample-6.dll','swscale-9.dll','LICENSE-FFmpeg.txt','BundledLibraries.txt') {
+          foreach ($file in 'Maestro/MaestroBroker.exe','Maestro/HIDMaestro.Core.dll','Maestro/LICENSE','Maestro/THIRD-PARTY-NOTICES.txt','Host.exe','Host.dll','rtc.exe','RemoteMedia.dll','Nefarius.ViGEm.Client.dll','wwwroot/index.html','avcodec-62.dll','avutil-60.dll','avfilter-11.dll','avformat-62.dll','swresample-6.dll','swscale-9.dll','LICENSE-FFmpeg.txt','BundledLibraries.txt') {
             if (!(Get-Item "check/$file").Length) { throw "Missing $file" }
           }
+          & ./check/Maestro/MaestroBroker.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw "MaestroBroker self-test failed" }
           $hostExe = (Resolve-Path check/Host.exe).Path
           $oldPath = $env:Path
           $env:Path = "$env:SystemRoot/System32;$env:SystemRoot"
@@ -92,4 +95,4 @@ jobs:
             --verify-tag --prerelease --latest=false --title "Remote Game $TAG | Windows x64 ホスト" \
             --notes "Assets の remote-game-win-x64-unsigned.zip を展開し、[導入手順](https://github.com/$GH_REPO/blob/$TAG/README.md) を参照してください。Windows 11 x64、.NET 10、対応 GPU が必要です。FFmpeg 8 の配信用 DLL を同梱しているため、FFmpeg を別途入れる必要はありません。
 
-          Web 画面と WebRTC を同梱。低遅延 WSS は Worker Canvas2D が既定です。導入済みの ViGEmBus を自動選択します。ドライバーと IIS プロキシは含みません。未署名の試験版で、実 GPU での配信は未検証です。"
+          Web 画面と WebRTC を同梱。低遅延 WSS は Worker Canvas2D が既定です。導入済みの ViGEmBus を自動選択します。MaestroBroker と HIDMaestro SDK を同梱。ViGEmBus 未導入時はローカルでの承認後にブローカーを起動します。SDK がドライバーを署名・導入・更新する場合があります。IIS プロキシは別配布です。未署名の試験版で、実 GPU での配信は未検証です。"

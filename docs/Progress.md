@@ -171,3 +171,21 @@ alpha.7 のホスト ZIP に FFmpeg 8 の配信用 DLL、ライセンス、ビ�
 ## App Service 経由の設定ガイド
 
 プロキシと Windows ホストの入手先、VNet 統合、Entra 認証、FFmpeg 同梱ホストの起動、初回の WSS 接続、WebRTC の経路、トラブル時の確認手順を更新。
+
+## Windows ゲームパッドのバックエンド境界を整理
+
+名前と振動対応を IGamepadBackend 経由で取得し、配信処理による ViGEm 型の判定をなくした。選択順と既存設定は維持。HIDMaestro の Xbox 360 プロファイルと、管理者権限・ドライバー導入を伴う場合のローカルブローカー構成を調査して記録した。
+
+## HIDMaestro の入力対応
+
+Windows ホストの RemoteGameXbox=hidmaestro と専用の MaestroBroker を追加。SDK v2.4.5 のハッシュを固定し、通常のホストからはドライバー操作を行わない。Linux 上で .NET テスト 35 件、公式 DLL での publish と --self-test が成功。パイプの途中停止・復帰・切断はメモリ上で検証。Windows でのドライバー導入、ACL、XInput の実機検証は未実施。振動転送は未対応。
+
+## Windows のパッド自動選択
+
+未設定・空文字・auto では ViGEmBus、起動済みの HIDMaestro、従来 HID の順で接続を試す。ブローカーの自動起動やドライバーの自動導入は行わない。固定設定は維持。
+
+## MaestroBroker の同梱と起動
+
+Windows ZIP に SDK、ライセンス、ブローカーを同梱するようビルドと CI を更新。ホスト起動時に必要性を判定し、ローカル確認と UAC 承認後に起動する。ホスト終了時に自動起動したブローカーも終了する。Linux 上でホストテスト 44 件、win-x64 向けブローカーのクロスビルドと DLL の変換テストが成功。Windows の ZIP 組み立て、UAC、ドライバーと XInput の実機検証は未実施。
+
+IIS 経由の運用手順に、アプリプール、通常権限の Host、管理者権限の MaestroBroker の役割と UAC 承認手順を追記。
