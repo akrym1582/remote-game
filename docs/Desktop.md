@@ -5,7 +5,7 @@
 ## 起動する
 
 1. ホストを起動し、操作側のブラウザで HTTPS の接続先が証明書の警告なしで開くことを確認します。ブラウザで接続済みなら切断します。操作できるのは同時に 1 人です。
-2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.2) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
+2. [GitHub Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-desktop.3) の **Assets** から **remote-game-desktop.zip** をダウンロードして展開します。
 3. 操作側に [.NET 10 Runtime x64](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) と次のライブラリを入れます。
    - Ubuntu 24.04 / Debian 13 は端末で `sudo apt install libsdl2-2.0-0 ffmpeg` を実行します。
    - Windows は [SDL2 の win32-x64 ZIP](https://github.com/libsdl-org/SDL/releases?q=SDL2) の `SDL2.dll` と [FFmpeg x64 shared 版](https://ffmpeg.org/download.html#build-windows) の bin 内の DLL 一式を展開先の `RemoteGame.Desktop.dll` と同じ場所に置きます。FFmpeg は 6〜8 系が対象です。
@@ -55,7 +55,7 @@ XTest で端末にキーを送り、ホスト側で押下を受けて背景の�
 
 ## 開発者向けの再測定
 
-Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.2) から取得できます。ポート 17443 を空けてください。
+Linux x64 で .NET 10 SDK、Python 3、OpenSSL、Xvfb、xauth、libXtst、SDL2、FFmpeg 6〜8、Chromium、リポジトリ指定の Node.js が必要です。リポジトリのルートで実行します。ホストのアーカイブは [Linux 版 Release](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.3) から取得できます。ポート 17443 を空けてください。
 
 ```sh
 mkdir -p artifacts/bench-host

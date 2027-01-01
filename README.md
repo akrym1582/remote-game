@@ -1,8 +1,8 @@
 # Remote Game
 
-> **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.2/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
+> **.NET 10 デスクトップ版（試験版）**　[WebRTC・NVDEC 対応 ZIP](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-desktop.3/remote-game-desktop.zip) ｜ [起動手順とブラウザ版との遅延比較](docs/Desktop.md) を参照してください。
 
-> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.2) ｜ [導入手順](docs/LinuxHost.md)
+> **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.3) ｜ [導入手順](docs/LinuxHost.md)
 
 > **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
 
