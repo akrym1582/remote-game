@@ -53,6 +53,10 @@ def measure(client, run):
     desktop = os.getenv("RG_TEST_DESKTOP", "src/Desktop/bin/Release/net10.0/RemoteGame.Desktop.dll")
     command = (["node", "tests/desktop_browser.cjs"] if client == "web" else
                ["dotnet", desktop, origin, "--mute"])
+    if client == "desktop" and os.getenv("RTC") == "1":
+        command.append("--rtc")
+    if client == "desktop" and os.getenv("GPU") == "1":
+        command.append("--gpu")
     if client == "desktop" and os.getenv("FPS") == "60":
         command.append("--60fps")
     with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, start_new_session=True) as app:
@@ -96,7 +100,7 @@ def trial(client, run, folder):
     sp.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
             "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
             "-out", cert, "-keyout", key], check=True, stderr=sp.DEVNULL)
-    env = dict(os.environ, XDG_DATA_HOME=str(folder), RemoteGameLinux="1", Origin=origin,
+    env = dict(os.environ, XDG_DATA_HOME=str(folder), RemoteGameLinux="1", RTC_LOCAL_TEST="1", Origin=origin,
                ASPNETCORE_URLS=origin, ASPNETCORE_Kestrel__Certificates__Default__Path=str(cert),
                ASPNETCORE_Kestrel__Certificates__Default__KeyPath=str(key))
     password = secrets.token_urlsafe(24).encode()

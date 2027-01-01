@@ -73,3 +73,7 @@ SDL2 と FFmpeg を使う WSS/H.264、Opus、キーボードとマウスの試�
 ## デスクトップ版の配布
 
 タグ v0.1.0-desktop.1 から GitHub Actions でテスト、ZIP 作成、SHA-256 検証とプレリリース公開を実行。導入手順を Release 配布向けに更新。
+
+## デスクトップの WebRTC と NVDEC
+
+Pion の受信子プロセス、H.264 再構成、Opus、受信完了通知、NVDEC と CPU への初期化時フォールバックを追加。Linux Xvfb の CPU 復号で 720p60 の中央値は旧版 WSS 30.7 ms、新版 WSS 20.8 ms、WebRTC 21.3 ms。[試験条件](Desktop.md)。GPU 実機、Windows 実行、WAN での検証は未実施。
