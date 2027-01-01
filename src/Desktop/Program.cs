@@ -8,9 +8,10 @@ using static Native;
 
 if (args.Length == 0 || !Uri.TryCreate(args[0], UriKind.Absolute, out var host) ||
     host.Scheme != "https" || host.UserInfo != "" || host.PathAndQuery != "/" || host.Fragment != "" ||
-    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps" or "--rtc" or "--gpu")))
+    (args.Contains("--pad") && args.Contains("--xinput")) ||
+    args.Skip(1).Any(arg => arg is not ("--mute" or "--1080p" or "--60fps" or "--rtc" or "--gpu" or "--pad" or "--xinput")))
 {
-    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps] [--rtc] [--gpu]");
+    Console.Error.WriteLine("RemoteGame.Desktop https://host:7443 [--mute] [--1080p] [--60fps] [--rtc] [--gpu] [--pad | --xinput]");
     return 2;
 }
 int height = args.Contains("--1080p") ? 1080 : 720, width = height * 16 / 9;
@@ -34,6 +35,7 @@ try
     bool sound = !args.Contains("--mute") && (!login.TryGetProperty("linuxHost", out var linux)
         || !linux.GetBoolean() || login.GetProperty("linuxAudio").GetBoolean());
     player.Start(sound, args.Contains("--gpu"));
+    using var controller = args.Contains("--pad") || args.Contains("--xinput") ? new Controller(args.Contains("--xinput")) : null;
     using var rtc = args.Contains("--rtc") ? new Receiver() : null;
     byte[]? offer = null;
     if (rtc != null)
@@ -84,7 +86,10 @@ try
             var msg = JsonSerializer.Deserialize<JsonElement>(messages.AsSpan(0, nextMessage.GetAwaiter().GetResult()));
             if (msg.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
             if (msg.TryGetProperty("answer", out var answer)) rtc?.Write(answer);
+            if (armed && msg.TryGetProperty("rumble", out var vibration)) controller?.Rumble(vibration.GetUInt16());
             if (msg.TryGetProperty("ready", out var state)) ready = state.GetBoolean();
+            if (controller != null && msg.TryGetProperty("padBackend", out var backend))
+                Console.Error.WriteLine($"Host controller: {backend.GetString()}");
             nextMessage = Receive(control, messages);
         }
         if (nextAudio?.IsCompleted == true)
@@ -104,6 +109,7 @@ try
             if (e.type == 0x200 && e.windowEvent == 13 || e.type == 0x300 && e.scan == 41)
             {
                 if (armed) Send([1, 0]);
+                controller?.Release();
                 motion = null;
                 armed = false;
                 player.SetArmed(false);
@@ -137,6 +143,7 @@ try
             motion = null;
             nextMotion = now + 4;
         }
+        if (armed && controller?.Poll(now) is byte[] report) Send(report);
         if (armed && now >= heartbeat) { Send([1, 1]); heartbeat = now + 100; }
         // Preserve H.264 references but avoid presenting stale frames. Bound catch-up
         // so a busy stream cannot starve keyboard, mouse or audio processing.

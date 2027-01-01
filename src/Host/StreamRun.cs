@@ -16,7 +16,7 @@ sealed class StreamRun(Settings s, int generation)
     readonly SemaphoreSlim ipc = new(1), controlWrite = new(1);
     readonly Stopwatch clock = new();
     readonly Quality quality = new(s);
-    int force = 1;
+    int force = 1, rumble;
     volatile bool streaming;
     long sent;
     double encode, wait;
@@ -29,7 +29,9 @@ sealed class StreamRun(Settings s, int generation)
     {
         Interlocked.CompareExchange(ref leaseDeadline, Environment.TickCount64 + ReconnectMs, long.MaxValue);
         stop.Cancel();
-        input?.Dispose();
+        try { input?.Dispose(); }
+        catch (IOException) { // Device lost during shutdown.
+        }
     }
     async Task Notify(object obj)
     {
@@ -102,7 +104,13 @@ sealed class StreamRun(Settings s, int generation)
                 }
             }
             else if (OperatingSystem.IsWindows())
-                input = new Broker(new PadPipe(), inputTimeout);
+            {
+                var pad = XboxPad.Select(Environment.GetEnvironmentVariable("RemoteGameXbox"),
+                    () => new XboxPad(value => Volatile.Write(ref rumble, value)),
+                    () => OperatingSystem.IsWindows() ? new PadPipe() : throw new PlatformNotSupportedException());
+                input = new Broker(pad, inputTimeout);
+                if (pad is XboxPad) jobs.Add(Feedback());
+            }
             else
                 throw new PlatformNotSupportedException();
             Interlocked.Exchange(ref leaseDeadline, long.MaxValue);
@@ -144,6 +152,21 @@ sealed class StreamRun(Settings s, int generation)
             catch { }
             rtc?.Dispose();
             exclusive.Release();
+        }
+    }
+    async Task Feedback()
+    {
+        int last = 0;
+        long refresh = 0;
+        while (true)
+        {
+            await Task.Delay(20, Token);
+            if (!input!.PadActive) Interlocked.Exchange(ref rumble, 0);
+            int value = Volatile.Read(ref rumble);
+            if (value == last && (value == 0 || Environment.TickCount64 < refresh)) continue;
+            await Notify(new { rumble = value });
+            last = value;
+            refresh = Environment.TickCount64 + 150;
         }
     }
     async Task Watch()
@@ -247,7 +270,8 @@ sealed class StreamRun(Settings s, int generation)
                 await Notify(new
                 {
                     ready = true,
-                    hid = input!.Ready
+                    hid = input!.Ready,
+                    padBackend = input.Backend
                 });
             }
             var start = Micros;

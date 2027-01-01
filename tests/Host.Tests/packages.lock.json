@@ -108,6 +108,11 @@
           "NAudio.Core": "2.2.1"
         }
       },
+      "Nefarius.ViGEm.Client": {
+        "type": "Transitive",
+        "resolved": "1.21.256",
+        "contentHash": "VJMO6hkalOZ7YdXTwcR881aTgPZlN7thEs3x6CWE/kEu7SdE5bY7QuDXkR2eqXfPAee4NrxInIAqa45PorpTsA=="
+      },
       "Newtonsoft.Json": {
         "type": "Transitive",
         "resolved": "13.0.3",
@@ -157,7 +162,8 @@
         "type": "Project",
         "dependencies": {
           "Concentus": "[2.2.2, )",
-          "NAudio": "[2.2.1, )"
+          "NAudio": "[2.2.1, )",
+          "Nefarius.ViGEm.Client": "[1.21.256, )"
         }
       }
     }

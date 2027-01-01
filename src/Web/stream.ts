@@ -122,9 +122,66 @@ export class Stream {
     ws.onopen = () => ws.send(ticket);
     return ws;
   }
+  private worker?: Worker;
+  private pending = 0;
+  private workerQueue = 0;
+  private stopWorker() {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.pending = this.workerQueue = 0;
+  }
   display(choice: string) {
     if (this.s.mode !== "WSS") return;
     this.screen?.close();
+    this.screen = undefined;
+    this.stopWorker();
+    if (choice === "Worker" && !this.s.stable) {
+      this.decoder?.close();
+      this.decoder = undefined;
+      this.times.clear();
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.latest?.close();
+      this.latest = undefined;
+      try {
+        const canvas = document.createElement("canvas");
+        const surface = canvas.transferControlToOffscreen();
+        const worker = (this.worker = new Worker(new URL("./decode-worker.ts", import.meta.url), {
+          type: "module",
+        }));
+        const fallback = () => {
+          if (this.worker !== worker) return;
+          this.display("Canvas2D");
+          this.requestKey();
+        };
+        worker.onerror = fallback;
+        worker.onmessage = ({ data }) => {
+          if (this.worker !== worker) return;
+          if (data.failed) return fallback();
+          if (data.ack) {
+            this.pending--;
+            this.workerQueue = data.queue;
+          }
+          if (data.key) this.requestKey();
+          if (data.profile) this.info.profile = data.profile;
+          if (data.drop) this.info.drops = Number(this.info.drops) + 1;
+          if (data.pts !== undefined) {
+            this.videoPts = data.pts;
+            this.info.decode = data.decode;
+            this.info.workerDrawMs = data.draw;
+            this.info.drawSamples = ++this.drawCount;
+            this.shown();
+          }
+        };
+        worker.postMessage({ surface, codec: this.s.codec, height: this.s.height }, [surface]);
+        this.el.replaceChildren(canvas);
+        this.info.renderer = "Worker Canvas2D";
+        return;
+      } catch {
+        this.stopWorker();
+        choice = "Canvas2D";
+      }
+    }
     this.screen = renderer(
       this.el,
       choice,
@@ -298,7 +355,10 @@ export class Stream {
         if (!(await VideoDecoder.isConfigSupported(config)).supported)
           throw Error(codec + " 非対応");
       }
-      if (this.ac.signal.aborted) return;
+      if (this.ac.signal.aborted || this.worker) {
+        this.configuring = false;
+        return;
+      }
       this.info.profile = codec;
       this.decoder = new VideoDecoder({
         error: () => this.error("復号失敗 " + codec),
@@ -366,8 +426,10 @@ export class Stream {
       if (msg.ready) {
         this.lastPong = performance.now();
         this.info.hid = msg.hid;
+        if (msg.padBackend) this.info.padBackend = msg.padBackend;
         this.input = controls(this.el, s, this.send);
       }
+      if (msg.rumble !== undefined) this.input?.rumble(msg.rumble);
       if (msg.audioError) this.info.audio = "出力デバイスを確認";
       if (msg.answer)
         this.pc!.setRemoteDescription(msg.answer).catch(() => this.error("SDP 不一致"));
@@ -379,6 +441,16 @@ export class Stream {
     if (tickets.video)
       this.socket("video", tickets.video).onmessage = (e) => {
         this.bytes += e.data.byteLength;
+        if (this.worker) {
+          if (this.pending >= 8) {
+            this.display("Canvas2D");
+            this.requestKey();
+            return;
+          }
+          this.pending++;
+          this.worker.postMessage({ buffer: e.data, generation }, [e.data]);
+          return;
+        }
         this.decode(e.data, generation).catch((err) => this.error(err.message));
       };
     if (tickets.audio)
@@ -452,7 +524,7 @@ export class Stream {
         inputHz: this.sent,
         pad: this.input?.connected ?? false,
         armed: this.input?.enabled ?? false,
-        queue: this.decoder?.decodeQueueSize ?? 0,
+        queue: this.worker ? this.workerQueue : (this.decoder?.decodeQueueSize ?? 0),
       });
       prev = this.frames;
       total = this.bytes;
@@ -469,6 +541,7 @@ export class Stream {
   close() {
     if (this.ac.signal.aborted) return;
     this.ac.abort();
+    this.stopWorker();
     clearInterval(this.timer);
     this.input?.close();
     this.sockets.forEach((w) => {
