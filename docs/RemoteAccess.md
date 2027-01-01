@@ -2,6 +2,8 @@
 
 [README の初回テスト](../README.md) で画面を確認し、ホストを Ctrl+C で停止してから進めます。別端末で localhost を開くと、その端末自身に接続してしまいます。
 
+Azure App Service の公開 URL を入口にする場合は、[App Service 経由の設定手順](AppService.md) を参照してください。
+
 ## 先に用意するもの
 
 接続すると Windows デスクトップ全体を操作できます。信頼できるネットワークや VPN 内で使ってください。会社や Azure の PC で設定が分からない場合は、管理者に次の 3 点を依頼してください。
@@ -16,7 +18,6 @@
 
 ```powershell
 cd C:\RemoteGame
-$env:Path = "C:\ffmpeg\bin;$env:Path"
 $env:Origin = "https://game.example.com:7443"
 $env:ASPNETCORE_Kestrel__Certificates__Default__Path = "C:\TLS\fullchain.pem"
 $env:ASPNETCORE_Kestrel__Certificates__Default__KeyPath = "C:\TLS\private.key"
