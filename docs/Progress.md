@@ -127,3 +127,7 @@ Web・Linux ホストは v0.1.0-linux.3、デスクトップ版は v0.1.0-deskto
 ## Windows alpha.3
 
 vX.Y.Z-alpha.N タグで Windows x64 ホストをビルドし、テストと DLL 読み込みを確認後、未署名 ZIP と SHA256SUMS.txt を GitHub Release に公開する CI を追加。GPU 実機、署名、ドライバー導入は対象外。
+
+## Windows alpha.4
+
+音声端末のない CI で alpha.3 の環境情報収集が停止したため未公開。CIM で端末を列挙し、0 件も許容する。配信の実音声試験は別途必要。

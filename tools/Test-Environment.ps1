@@ -3,7 +3,7 @@ $ErrorActionPreference='Continue'
 Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture
 Get-Process -Id $PID | Select-Object SessionId
 Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate
-Get-PnpDevice -Class AudioEndpoint -PresentOnly | Select-Object Status,FriendlyName
+Get-CimInstance Win32_PnPEntity -Filter "PNPClass = 'AudioEndpoint' AND Present = TRUE" | Select-Object Name,Status,DeviceID
 Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceName -like 'Remote Game*' | Select-Object DeviceName,IsSigned,DriverVersion
 Get-CimInstance -Namespace root/Microsoft/Windows/DeviceGuard -ClassName Win32_DeviceGuard | Select-Object SecurityServicesRunning
 try { Confirm-SecureBootUEFI -ErrorAction Stop } catch { Write-Warning 'Secure Boot N/A' }
