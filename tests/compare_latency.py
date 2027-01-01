@@ -1,13 +1,13 @@
 """Interleave two complete builds on disposable Xvfb displays. CSV on stdout."""
 import argparse
 import csv
-import io
 import json
 import math
 import os
 from pathlib import Path
 import subprocess
 import sys
+from latency_csv import trial_rows
 
 parser = argparse.ArgumentParser(description=__doc__)
 for version in ("old", "new"):
@@ -83,9 +83,7 @@ for scene in args.scenes:
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 print(result.stderr, file=sys.stderr, end="")
                 result.check_returncode()
-                rows = list(csv.DictReader(io.StringIO(result.stdout)))
-                if len(rows) != args.samples or any(row["client"] != client for row in rows):
-                    raise RuntimeError("Unexpected trial result")
+                rows = trial_rows(result.stdout, client, args.samples)
                 for row in rows:
                     writer.writerow([launch, version, client, row["sample"], row["ms"], scene, profile, args.fps, seed])
                 sys.stdout.flush()

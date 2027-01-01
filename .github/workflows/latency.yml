@@ -75,6 +75,7 @@ jobs:
             profiles+=(web worker web-rtc desktop-rtc)
           fi
           export CHROMIUM=$(command -v google-chrome)
+          python3 tests/test_latency_csv.py
           python3 tests/compare_latency.py --samples "$SAMPLES" --profiles "${profiles[@]}" --scenes idle motion --diagnostics stages.csv \
             --old-host baseline/artifacts/measure/Host.dll --new-host artifacts/measure/Host.dll \
             --old-desktop baseline/artifacts/desktop/RemoteGame.Desktop.dll \

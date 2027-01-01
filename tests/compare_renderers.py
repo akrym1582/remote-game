@@ -1,7 +1,7 @@
 """Compare WSS renderers in one build. Run from the repository root."""
 import argparse
 import csv
-import io
+from itertools import permutations
 import json
 import math
 import os
@@ -9,6 +9,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
+from latency_csv import trial_rows
 
 
 def describe(data):
@@ -30,34 +31,39 @@ def trial(host, choice, scene, seed, n):
     print(run.stderr, file=sys.stderr, end="")
     run.check_returncode()
     stages = [json.loads(line) for line in run.stderr.splitlines() if line.startswith('{"route"')]
-    rows = list(csv.DictReader(io.StringIO(run.stdout)))
+    rows = trial_rows(run.stdout, "web", n)
     if len(stages) != 2 or stages[0]["renderer"] != stages[1]["renderer"]:
         raise RuntimeError("Renderer changed during playback")
-    if len(rows) != n or any(r["client"] != "web" or not 0 < float(r["ms"]) < math.inf for r in rows):
-        raise RuntimeError("Missing or invalid measurements")
     return stages[1], rows
 
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--host", required=True, type=Path)
 parser.add_argument("--samples", type=int, default=25)
+renderers = ["Canvas2D", "Worker", "WebGPU", "WebGL2"]
+parser.add_argument("--renderers", nargs="+", choices=renderers, default=renderers)
 parser.add_argument("--scenes", nargs="+", choices=["idle", "motion"], default=["idle", "motion"])
 args = parser.parse_args()
+choices = args.renderers
+if len(set(choices)) != len(choices) or len(choices) < 2:
+    parser.error("Compare two or more distinct renderers")
 if not args.host.is_file() or not 1 <= args.samples <= 100:
     parser.error("Specify the Host.dll path and a sample count from 1 to 100")
 
 writer = csv.writer(sys.stdout, lineterminator="\n")
 writer.writerow(["launch", "scene", "choice", "renderer", "seed", "sample", "ms", "meanRenderFPS", "drops"])
-choices = ["Canvas2D", "Worker", "WebGPU", "WebGL2"]
+if len(choices) == 4:
+    # Williams design: each renderer occupies each position once and
+    # follows each other renderer once. Use the same seed within each row.
+    orders = [[choices[(i+j) % 4] for i in (0, 1, 3, 2)] for j in range(4)]
+else:
+    orders = list(permutations(choices))
 data = {}
 launch = 0
 for scene in args.scenes:
-    # Balanced order. Each renderer occupies each position once and follows
-    # each of the other renderers once. Use the same seed for all four.
-    for offset in range(4):
-        for index in (0, 1, 3, 2):
+    for offset, order in enumerate(orders):
+        for choice in order:
             launch += 1
-            choice = choices[(index+offset) % 4]
             seed = 42 + offset
             print(f"Launch {launch} {scene} {choice} seed {seed}", file=sys.stderr)
             stats, rows = trial(args.host, choice, scene, seed, args.samples)
