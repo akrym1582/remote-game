@@ -46,15 +46,21 @@ public static class Wire
     public static async Task<byte[]> Receive(WebSocket socket, int max, CancellationToken ct)
     {
         var buf = new byte[max];
+        int used = await ReceiveInto(socket, buf, ct);
+        return buf[..used];
+    }
+
+    public static async ValueTask<int> ReceiveInto(WebSocket socket, Memory<byte> buf, CancellationToken ct)
+    {
         int used = 0;
-        for (int i = 0; i < 64 && used < max; i++)
+        for (int i = 0; i < 64 && used < buf.Length; i++)
         {
-            var r = await socket.ReceiveAsync(buf.AsMemory(used), ct);
+            var r = await socket.ReceiveAsync(buf[used..], ct);
             if (r.MessageType == WebSocketMessageType.Close)
                 break;
             used += r.Count;
             if (r.EndOfMessage && used > 0)
-                return buf[..used];
+                return used;
         }
         throw new InvalidDataException();
     }

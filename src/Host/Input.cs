@@ -57,7 +57,7 @@ public sealed class Broker : IDisposable
     long window;
     public bool Ready => pad.Ready;
     public static byte[] Neutral => [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8];
-    public void Handle(byte[] p, bool padOnly = false)
+    public void Handle(ReadOnlySpan<byte> p, bool padOnly = false)
     {
         lock (gate)
         {
@@ -80,11 +80,11 @@ public sealed class Broker : IDisposable
                     armed = true;
                     break;
                 case 3 when p.Length == 28 && p[2] == 0 && p[3] == 0 && p[12] == 1 && p[27] <= 8:
-                    uint seq = ReadUInt32LittleEndian(p.AsSpan(4));
+                    uint seq = ReadUInt32LittleEndian(p[4..]);
                     if (!armed || unchecked((int)(seq - last)) <= 0)
                         return;
                     last = seq;
-                    pad.Write(p[12..]);
+                    pad.Write(p[12..].ToArray());
                     break;
                 case 4 when p.Length == 4 && p[2] is >= 8 and <= 222 && p[3] <= 1:
                     if (!armed)
@@ -101,7 +101,7 @@ public sealed class Broker : IDisposable
                 case 6 when p.Length == 7 && p[2] <= 1:
                     if (!armed)
                         return;
-                    int x = ReadUInt16LittleEndian(p.AsSpan(3)), y = ReadUInt16LittleEndian(p.AsSpan(5));
+                    int x = ReadUInt16LittleEndian(p[3..]), y = ReadUInt16LittleEndian(p[5..]);
                     if (desktop != null)
                     {
                         desktop.Move(x, y, p[2] != 0);

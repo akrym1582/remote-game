@@ -6,12 +6,12 @@ using Concentus.Enums;
 public sealed class Capture : IDisposable
 {
     [DllImport("RemoteMedia")] static extern nint Open(int codec, int height, int fps, int mbps, int display);
-    [DllImport("RemoteMedia")] static extern int Read(nint handle, byte[] dst, int cap, int force, int rate, out int key);
+    [DllImport("RemoteMedia")] static extern int Read(nint handle, ref byte dst, int cap, int force, int rate, out int key);
     [DllImport("RemoteMedia")] static extern void Close(nint handle);
     [DllImport("RemoteMedia")] static extern nint Description(nint handle);
     public string Device => Marshal.PtrToStringUni(Description(handle)) ?? "N/A";
     readonly nint handle;
-    readonly byte[] buffer = new byte[4194304];
+    readonly byte[] buffer = new byte[Wire.HeaderSize + 4194304];
     public bool Key
     {
         get; private set;
@@ -24,16 +24,16 @@ public sealed class Capture : IDisposable
         if (handle == 0)
             throw new InvalidOperationException("capture");
     }
-    public byte[] Next(bool force, int rate) => NextView(force, rate).ToArray();
+    public byte[] Next(bool force, int rate) => NextPacket(force, rate)[Wire.HeaderSize..].ToArray();
 
-    // This view is valid until the next native read.
-    internal ReadOnlyMemory<byte> NextView(bool force, int rate)
+    // Leave space for the wire header. The sender finishes before the next native read.
+    internal Memory<byte> NextPacket(bool force, int rate)
     {
-        int size = Read(handle, buffer, buffer.Length, force ? 1 : 0, rate, out int key);
+        int size = Read(handle, ref buffer[Wire.HeaderSize], buffer.Length - Wire.HeaderSize, force ? 1 : 0, rate, out int key);
         if (size < 0)
             throw new IOException("desktop");
         Key = key != 0;
-        return buffer.AsMemory(0, size);
+        return buffer.AsMemory(0, Wire.HeaderSize + size);
     }
     public void Dispose() => Close(handle);
 }

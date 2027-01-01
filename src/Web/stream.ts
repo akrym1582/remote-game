@@ -239,7 +239,10 @@ export class Stream {
             this.info.avDeltaMs = delta;
             if (delta < -150) return;
           }
-          node.port.postMessage(planes);
+          node.port.postMessage(
+            planes,
+            planes.map((p) => p.buffer),
+          );
         } finally {
           f.close();
         }
@@ -252,15 +255,33 @@ export class Stream {
   private skipped = false;
   private times = new Map<number, number>();
   private needKey = true;
+  private submittedPts = -1;
+  private lastKeyRequest = -Infinity;
+  private requestKey() {
+    const now = performance.now();
+    if (now - this.lastKeyRequest < 200) return;
+    this.lastKeyRequest = now;
+    this.message({ key: true });
+  }
   private async decode(data: ArrayBuffer, g: number) {
     const chunk = packet(data, g, 1);
     if (this.configuring) {
       this.skipped = true;
       return;
     }
+    // A short burst can be drained without breaking inter-frame references.
+    // If we do need to restart, use an arriving keyframe immediately.
+    const queueLimit = this.s.stable ? 6 : Math.ceil(this.s.fps / 10);
+    if (this.decoder && this.decoder.decodeQueueSize > queueLimit) {
+      this.decoder.close();
+      this.decoder = undefined;
+      this.times.clear();
+      this.needKey = true;
+      this.info.decoderResets = Number(this.info.decoderResets ?? 0) + 1;
+    }
     if (!this.decoder) {
       if (chunk.type !== "key") {
-        this.message({ key: true });
+        this.requestKey();
         return;
       }
       this.configuring = true;
@@ -291,29 +312,27 @@ export class Stream {
           }
           this.latest = f;
           this.decodedAt = performance.now();
-          if (!this.s.stable) this.drawLatest();
-          else if (!this.raf) this.raf = requestAnimationFrame(this.drawLatest);
+          // Draw immediately when caught up. During bursts keep just one frame
+          // and present it on the next refresh if decoding stalls.
+          if (!this.s.stable && (this.frames === 0 || f.timestamp >= this.submittedPts)) {
+            if (this.raf) cancelAnimationFrame(this.raf);
+            this.drawLatest();
+          } else if (!this.raf) this.raf = requestAnimationFrame(this.drawLatest);
         },
       });
       this.decoder.configure(config);
       this.configuring = false;
     }
-    if (this.decoder.decodeQueueSize > (this.s.stable ? 6 : 3)) {
-      this.decoder.close();
-      this.decoder = undefined;
-      this.needKey = true;
-      this.message({ key: true });
-      return;
-    }
     if (this.needKey && chunk.type !== "key") return;
     this.needKey = false;
     if (this.times.size >= 16) this.times.clear();
+    this.submittedPts = chunk.timestamp;
     this.times.set(chunk.timestamp, performance.now());
     this.decoder.decode(new EncodedVideoChunk(chunk));
     if (this.skipped) {
       this.needKey = true;
       this.skipped = false;
-      this.message({ key: true });
+      this.requestKey();
     }
   }
   async start(ice: RTCIceServer[], ctx?: AudioContext, wayland = false) {

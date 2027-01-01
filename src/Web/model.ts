@@ -86,6 +86,7 @@ export function packet(buf: ArrayBuffer, g: number, type: number) {
     timestamp: Number(h.getBigUint64(12, true)),
     duration: h.getUint32(20, true),
     data: new Uint8Array(buf, 28),
+    transfer: [buf],
   };
 }
 // Read the actual sequence header from a random-access unit (8-bit SDR).

@@ -28,10 +28,15 @@ sealed class Receiver : IDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(10000);
         var line = new byte[65536];
-        for (int i = 0; i < line.Length; i++)
+        // Until we send the answer the receiver can only write its SDP offer.
+        int used = 0;
+        while (used < line.Length)
         {
-            await output.ReadExactlyAsync(line.AsMemory(i, 1), timeout.Token);
-            if (line[i] == '\n') return line[..i];
+            int count = await output.ReadAsync(line.AsMemory(used), timeout.Token);
+            if (count == 0) throw new EndOfStreamException("RTC receiver stopped before offer");
+            int end = Array.IndexOf(line, (byte)'\n', used, count);
+            if (end >= 0) return line[..end];
+            used += count;
         }
         throw new InvalidDataException("Invalid RTC offer");
     }

@@ -71,4 +71,24 @@ public class ProtocolTests
         using var ws = WebSocket.CreateFromStream(pipe, false, null, Timeout.InfiniteTimeSpan);
         Assert.Equal(new byte[] { 1, 2, 3 }, await Wire.Receive(ws, 3, default));
     }
+
+    [Fact]
+    public async Task ConsecutiveCommandsUseOnlyTheReceivedBytes()
+    {
+        using var pipe = new MemoryStream([0x82, 4, 1, 4, 65, 1, 0x02, 1, 1, 0x80, 1, 0]);
+        using var ws = WebSocket.CreateFromStream(pipe, false, null, Timeout.InfiniteTimeSpan);
+        byte[] buffer = new byte[512];
+        int size = await Wire.ReceiveInto(ws, buffer, default);
+        Assert.Equal(new byte[] { 1, 4, 65, 1 }, buffer[..size]);
+        size = await Wire.ReceiveInto(ws, buffer, default);
+        Assert.Equal(new byte[] { 1, 0 }, buffer[..size]);
+    }
+
+    [Fact]
+    public async Task RejectOversizedCommand()
+    {
+        using var pipe = new MemoryStream([0x82, 4, 1, 4, 65, 1]);
+        using var ws = WebSocket.CreateFromStream(pipe, false, null, Timeout.InfiniteTimeSpan);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Wire.ReceiveInto(ws, new byte[3], default).AsTask());
+    }
 }

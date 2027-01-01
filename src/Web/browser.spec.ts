@@ -168,12 +168,29 @@ for (const codec of ["AV1", "H264", "H265"])
             ),
           { mode, codec, stable: !!process.env.RG_STABLE },
         );
+        // The fixture consists of independent keyframes. Inject one backlog
+        // after startup and ensure WebCodecs resumes on the next keyframe.
+        const overload = mode === "WSS" && codec === "H264" && !process.env.RG_STABLE;
+        if (overload)
+          await page.addInitScript(() => {
+            let reads = 0;
+            const descriptor = Object.getOwnPropertyDescriptor(
+              VideoDecoder.prototype,
+              "decodeQueueSize",
+            )!;
+            Object.defineProperty(VideoDecoder.prototype, "decodeQueueSize", {
+              get() {
+                return ++reads === 5 ? 12 : descriptor.get!.call(this);
+              },
+            });
+          });
         await page.reload();
         await page.getByLabel("パスワード").fill("fixture");
         await page.getByRole("button", { name: "接続する" }).click();
         await page.getByTitle("統計").click();
 
         await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/, { timeout: 12000 });
+        if (overload) await expect(page.locator("pre")).toContainText(/"decoderResets": [1-9]/);
         await page.getByTitle("入力を開始").click();
         await expect.poll(() => pad).toBe(true);
         await page.keyboard.press("Escape");
