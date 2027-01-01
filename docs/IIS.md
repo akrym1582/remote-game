@@ -1,6 +1,6 @@
 # IIS 経由で接続する（検証版）
 
-IIS 対応を含むソースからビルドします。Windows 配布版 v0.1.0-alpha.2 の Host.exe には IIS 用の内部接続モードがありません。IIS と配信ホストを同じ Windows PC に置きます。
+IIS と配信ホストを同じ Windows PC に置きます。Host は Windows x64 の配布 ZIP から展開できます。IIS プロキシと設定スクリプトには同じリリースのソースを使います。
 
 [接続構成と通信経路の図](Architecture.md)
 
@@ -10,7 +10,7 @@ IIS が受け持つのは HTTPS、WebSocket と WebRTC の接続準備です。�
 
 ## 1. 検証用 PC の準備
 
-- [開発環境](EnvironmentSetup.md) に従い、リポジトリの main から PowerShell 7.3 以上で ./tools/Build-All.ps1 と ./tools/Build-IIS.ps1 を実行します。artifacts/host と artifacts/iis を混ぜないでください。
+- Windows ホスト ZIP を `artifacts/host` に展開し、`Maestro` フォルダーを含む構成を保ちます。PowerShell 7.3 以上で `./tools/Build-IIS.ps1` を実行し、IIS プロキシを `artifacts/iis` に作成します。
 - Windows の機能から IIS と WebSocket プロトコル、IIS 管理スクリプトおよびツールを有効にします。続いて [.NET 10 Hosting Bundle](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) をインストールします。先に Bundle が入っていた場合は IIS 有効化後に修復します。必要な再起動は他サイトへの影響を確認してから行います。
 - ホスト名と一致する、端末が信頼するサーバー証明書を「ローカル コンピューター → 個人」に登録します。以下の game.example.com はご自身の名前に変更してください。VPN など信頼する接続元だけに TCP 443 を許可し、7444 は外部に公開しません。
 
@@ -50,6 +50,20 @@ Get-ChildItem Cert:\LocalMachine\My | Select-Object Subject,Thumbprint,NotAfter
 ```powershell
 ./tools/Register-IISBackend.ps1 -Origin https://game.example.com -Directory ./artifacts/host
 ```
+
+## 5. HIDMaestro を使う場合の権限と UAC
+
+| 対象 | 実行権限 |
+| --- | --- |
+| IIS / YARP | 専用アプリプールの権限で中継します。サイトの作成と設定には管理者権限が必要です。 |
+| `Host.exe` | ゲームを実行する Windows ユーザーが、サインイン中に通常権限で起動します。ログオンタスクも通常権限です。 |
+| `MaestroBroker.exe` | HIDMaestro を使うときに管理者権限で起動し、同じ PC の Host から名前付きパイプで入力を受け取ります。 |
+
+1. Windows x64 ビルド 26100 以降で、他のユーザーが書き換えられない場所に展開したホストを手順 4 のとおり起動します。既定では ViGEmBus を優先します。
+2. ViGEmBus に接続できず、MaestroBroker も起動していない場合は、ホスト PC に確認画面が出ます。HIDMaestro SDK によるドライバーの署名・導入・更新を許可する場合は「はい」を選び、UAC に表示される実行ファイルが展開先の `Maestro\MaestroBroker.exe` であることを確認して承認します。標準ユーザーでサインインしている場合は、管理者の資格情報が必要です。
+3. IIS の URL にブラウザで接続し、統計の `padBackend` が `HIDMaestro` であることを確認します。準備中に接続した場合は再接続します。
+
+確認と UAC はホスト起動時にホスト PC 上で行います。承認を見送っても配信は起動し、従来の仮想 HID が使えない場合もキーボードとマウスで操作できます。ログオンタスクで確認を省略する場合は、タスクが参照するユーザー環境変数に `RemoteGameMaestroAutoStart=0` を設定します。手動起動の方法はゲームパッドの設定手順を参照してください。[HIDMaestro の設定](Controllers.md#windows-のバックエンド境界)
 
 ## 確認と戻し方
 

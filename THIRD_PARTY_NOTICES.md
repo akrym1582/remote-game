@@ -390,3 +390,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## HIDMaestro v2.4.5
+
+Windows ホストの Maestro フォルダーに [HIDMaestro.Core.dll](https://github.com/hifihedgehog/HIDMaestro/releases/tag/v2.4.5) を同梱します。MIT ライセンス本文は Maestro/LICENSE、SDK に含まれる第三者製コンポーネントの表記は Maestro/THIRD-PARTY-NOTICES.txt を参照してください。

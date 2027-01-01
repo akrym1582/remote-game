@@ -105,11 +105,12 @@ sealed class StreamRun(Settings s, int generation)
             }
             else if (OperatingSystem.IsWindows())
             {
-                var pad = XboxPad.Select(Environment.GetEnvironmentVariable("RemoteGameXbox"),
+                var pad = WindowsGamepadBackend.Select(Environment.GetEnvironmentVariable("RemoteGameXbox"),
                     () => new XboxPad(value => Volatile.Write(ref rumble, value)),
-                    () => OperatingSystem.IsWindows() ? new PadPipe() : throw new PlatformNotSupportedException());
+                    () => OperatingSystem.IsWindows() ? new PadPipe() : throw new PlatformNotSupportedException(),
+                    () => OperatingSystem.IsWindows() ? new PadPipe(maestro: true) : throw new PlatformNotSupportedException());
                 input = new Broker(pad, inputTimeout);
-                if (pad is XboxPad) jobs.Add(Feedback());
+                if (pad.SupportsRumble) jobs.Add(Feedback());
             }
             else
                 throw new PlatformNotSupportedException();
@@ -338,7 +339,7 @@ sealed class StreamRun(Settings s, int generation)
                 {
                     streaming = true;
                     await Notify(new { ready = true, hid = input!.Ready,
-                        padBackend = linux == null ? input.Backend : input.Ready ? "uinput" : "none" });
+                        padBackend = input.Backend });
                 }
                 long pts = Math.Max(0, end - (long)((source.EncodeMs ?? 0) * 1000));
                 Wire.WriteHeader(packet.Span, 1, generation, ++seq, pts, (int)budget, key);

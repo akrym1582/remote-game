@@ -2,19 +2,12 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using static System.Buffers.Binary.BinaryPrimitives;
 
-public interface IGamepadBackend : IDisposable
-{
-    bool Ready
-    {
-        get;
-    }
-    void Write(byte[] report);
-}
 public sealed class Hid : IGamepadBackend
 {
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern SafeFileHandle CreateFile(string name, uint access, int share, nint attr, int disposition, int flags, nint template);
     [DllImport("kernel32")] static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] data, int size, nint output, int len, out int result, nint asyncPtr);
     readonly SafeFileHandle h = CreateFile(@"\\.\RemoteGame", 0x40000000, 0, 0, 3, 0, 0);
+    public string Name => "HID";
     public bool Ready => !h.IsInvalid && !h.IsClosed;
     public void Write(byte[] report)
     {
@@ -58,8 +51,8 @@ public sealed class Broker : IDisposable
     int rate;
     long window;
     public bool Ready => pad.Ready;
-    internal string Backend => !Ready ? "none" : pad is XboxPad ? "Xbox 360" : "HID";
-    public static byte[] Neutral => [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8];
+    internal string Backend => Ready ? pad.Name : "none";
+    public static byte[] Neutral => PadProtocol.Neutral;
     public void Handle(ReadOnlySpan<byte> p, bool padOnly = false)
     {
         lock (gate)

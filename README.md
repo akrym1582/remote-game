@@ -10,7 +10,7 @@
 
 Windows PC の画面を、別の PC やスマホのブラウザから見て操作できるアプリです。操作される側を「ホスト」と呼びます。Windows 配信ホストに加え、このブランチでは Linux の X11 / Wayland 配信ホストを試せます。対応範囲と準備は [Linux 配信ホスト](docs/LinuxHost.md) を参照してください。接続の全体像は [アーキテクチャ図](docs/Architecture.md) にまとめています。
 
-**[Windows 版をダウンロード（v0.1.0-alpha.7・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.7/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
+**[Windows 版をダウンロード（v0.1.0-alpha.8・ZIP）](https://github.com/akrym1582/remote-game/releases/download/v0.1.0-alpha.8/remote-game-win-x64-unsigned.zip)**　｜　[リリース一覧](https://github.com/akrym1582/remote-game/releases)
 
 > 現在は未署名のテスト版です。Windows GPU 実機での動作確認はまだ終わっていません。まず検証用 PC で試し、インターネットには一般公開しないでください。
 
@@ -20,7 +20,7 @@ Windows PC の画面を、別の PC やスマホのブラウザから見て操�
 
 Windows 11 x64 と、H.264 のハードウェアエンコードに対応した NVIDIA または AMD の GPU が必要です。GPU ドライバーをインストールし、Windows にサインインしておきます。
 
-1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.7) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面と FFmpeg 8 の配信用 DLL は同梱されています。FFmpeg の別途インストールや PATH 変更は不要です。
+1. [リリースページ](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-alpha.8) の **Assets** から `remote-game-win-x64-unsigned.zip` をダウンロードします。Web 画面と FFmpeg 8 の配信用 DLL は同梱されています。FFmpeg の別途インストールや PATH 変更は不要です。
 2. エクスプローラーで ZIP を右クリックし、**すべて展開** を選びます。展開先は `C:\RemoteGame` とします。`Host.exe`、`rtc.exe`、`RemoteMedia.dll`、FFmpeg DLL、`wwwroot` を一緒に置いてください。
 3. [Microsoft の .NET 10 ダウンロードページ](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) で **SDK 10 の Windows x64 インストーラー**を選び、インストールします。初回テスト用の HTTPS 証明書を作るために SDK を使います。アプリのビルドは不要です。
 
@@ -70,9 +70,7 @@ $env:ASPNETCORE_URLS = $env:Origin
 |音を出す|設定で「音声受信」をオンにして適用し、音量を上げる|
 |パスワードを忘れた|ホストを停止し、同じ Windows ユーザーで手順 2 の最後のコマンドを再実行する|
 
-ゲームパッドには別途署名済みドライバーが必要です。今回の配布版には含まれません。
-
-alpha.7 の Windows ホストは導入済みの ViGEmBus を自動で使用し、利用できないときは従来の HID に戻ります。[alpha.7 のゲームパッドと描画手順](docs/Controllers.md) に XInput、SDL2、仮想 Xbox、Worker と遅延の測定結果をまとめています。
+Windows ホストは ViGEmBus を優先します。利用できない場合は、Windows x64 ビルド 26100 以降で同梱の MaestroBroker を起動できます。ホスト PC で確認画面と UAC を承認すると、SDK がドライバーを署名・導入・更新する場合があります。[ゲームパッドの設定](docs/Controllers.md#windows-のバックエンド境界)
 
 [困ったとき](docs/Troubleshooting.md) ・ [Azure の設定](docs/AzureSetup.md) ・ [安全に使うために](docs/Security.md) ・ [動作確認状況](docs/Progress.md)
 
