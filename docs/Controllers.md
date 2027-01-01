@@ -32,7 +32,7 @@
 
 ## ブラウザの描画
 
-開発版の「WSS 描画」は「自動」で WebGL2 を使います。統計で `renderer` が `WebGL2 Worker`、`videoReceive` が `Main` なら、メインスレッドで受信・復号し、描画を専用 Worker に任せています。WebGL2 が使えなければ Canvas2D に戻ります。映像の受信から描画までを同じ Worker に任せる場合は接続前に「Worker」を選びます。WebRTC の描画には影響しません。[新しい設定と統計](Realtime.md) も参照してください。
+開発版の「WSS 描画」は「自動」で Worker Canvas2D を使います。手動で WebGL2 を選んだ場合、統計で `renderer` が `WebGL2 Worker`、`videoReceive` が `Main` なら、メインスレッドで受信・復号し、描画を専用 Worker に任せています。WebGL2 が使えなければ Canvas2D に戻ります。受信から Worker に任せるには接続前に「自動」か「Worker」を選びます。WebRTC の描画には影響しません。[新しい設定と統計](Realtime.md) も参照してください。
 
 ## 仮想環境での比較（PR #10 時点）
 

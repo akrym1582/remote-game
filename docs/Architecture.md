@@ -94,22 +94,22 @@ Kestrel は静的 UI、認証、ストリームの世代と単回券を管理し
 - RemoteMedia.dll は FFmpeg ddagrab で DXGI の画面とポインターを取り出します。フレームの D3D11 デバイスから ID3D11VideoProcessor を作り、NV12 SDR BT.709 に変換して同じデバイスの AMF/NVENC に渡します。CPU へ戻すのは圧縮済みバイト列です。ドライバー内部のコピーは未計測です。画面モードは変更しません。
 - NAudio の WASAPI loopback から 48 kHz ステレオに変換し、Concentus で低遅延時 10 ms、安定性優先または旧クライアント時 20 ms の Opus にします。無音時はゼロ補充し、停止時は再初期化します。マルチチャンネルは未対応です。
 - RTC は匿名パイプで rtc.exe にフレームを送り、応答 SDP、PLI、パッドを受け取ります。Pion が ICE、DTLS、SRTP、RTP、RTCP、SCTP を処理します。WSS は映像・音声・制御を分離し、送信中に次の 1 枚だけを用意します。2 つの領域を交互に使い、送信中の領域は再利用しません。古い圧縮映像を省いた後は参照関係を保つためキーフレームを待ちます。各送信の期限は 1.5 秒です。
-- ブラウザは WebRTC を video 要素で再生します。WSS の「自動」ではメインスレッドで受信し、WebCodecs の復号結果を WebGL2 描画用 Worker に 1 枚ずつ渡します。Worker に渡せない環境ではメインスレッドで WebGL2 を試します。WebGL2 の初期化や描画に失敗した場合は Canvas2D に戻ります。安定性優先では画面更新ごとに最新フレームを渡します。AudioWorklet は低遅延時 40 ms、安定性優先時 100 ms までの音声を保持します。
+- ブラウザは WebRTC を video 要素で再生します。低遅延 WSS の「自動」は専用 Worker で受信・復号し、OffscreenCanvas 2D に描画します。WebGL2 を選ぶとメインスレッドで受信し、WebCodecs の復号結果を WebGL2 描画用 Worker に 1 枚ずつ渡します。Worker に渡せない環境ではメインスレッドで WebGL2 を試します。WebGL2 の初期化や描画に失敗した場合は Canvas2D に戻ります。安定性優先では画面更新ごとに最新フレームを渡します。AudioWorklet は低遅延時 40 ms、安定性優先時 100 ms までの音声を保持します。
 - Broker はキー・マウスを SendInput に渡します。Windows パッドは利用可能なら ViGEmBus、次に HID 用パイプを試します。Linux のパッドは明示的に有効にしたときだけ uinput に送ります。
 
 ## ブラウザの WSS 映像経路
 
 ```mermaid
 flowchart LR
-    Host["Host・単回券と所有者検証"] -->|"video WSS・自動 / WebGL2 / Canvas2D など"| Main["メインスレッド"]
-    Host -->|"video WSS・低遅延の Worker / WebGPU"| Worker["映像専用 Worker"]
+    Host["Host・単回券と所有者検証"] -->|"video WSS・WebGL2 / Canvas2D など"| Main["メインスレッド"]
+    Host -->|"video WSS・低遅延の 自動 / Worker / WebGPU"| Worker["映像専用 Worker"]
     Main --> Decode["WebCodecs"]
     Decode --> Canvas["Canvas2D"]
-    Decode -->|"既定・VideoFrame を 1 枚ずつ"| GL["WebGL2 Worker / WebGL2"]
+    Decode -->|"VideoFrame を 1 枚ずつ"| GL["WebGL2 Worker / WebGL2"]
     GL -.->|"利用不可・描画失敗"| Canvas
     Main <-->|"描画変更時の圧縮フレーム転送"| Worker
     Worker --> Decode2["Worker 内 WebCodecs"]
-    Decode2 --> Off["OffscreenCanvas 2D"]
+    Decode2 -->|"既定"| Off["OffscreenCanvas 2D"]
     Decode2 --> GPU["WebGPU・外部テクスチャ"]
     GPU -.->|"利用不可"| Off
     Main <-->|"control WSS・入力 / 統計"| Host

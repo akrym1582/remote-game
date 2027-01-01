@@ -27,7 +27,7 @@ export const defaults = {
 };
 export type Settings = typeof defaults;
 export function wssRenderer(choice: string, stable: boolean) {
-  if (!stable && choice === "自動") return "WebGL2";
+  if (!stable && choice === "自動") return "Worker";
   if (stable && (choice === "WebGPU" || choice === "Worker")) return "Canvas2D";
   if (choice === "負荷に応じて切替") return "Canvas2D";
   return choice;

@@ -14,9 +14,9 @@
 
 ## WSS の描画方式を選ぶ
 
-「WSS 描画」は **自動（WebGL2 優先）** が既定です。対応ブラウザでは WebCodecs で復号した映像を描画用 Worker に渡し、前の 1 枚を描画中なら次の映像をためずに省きます。映像を受信する接続はメインスレッドに残るので、描画用 Worker が停止しても Canvas2D で再生を続けられます。
+低遅延モードの「WSS 描画」は **自動（Worker Canvas2D）** が既定です。専用 Worker で映像を受信・復号し、OffscreenCanvas に描画します。起動できない場合は通常の Canvas2D に切り替えます。
 
-統計の `renderer` が `WebGL2 Worker` なら専用 Worker、`WebGL2` ならメインスレッドで描画しています。非対応時や描画失敗時は `Canvas2D` に変わります。以前「Worker」などを保存した人は、歯車から「WSS 描画」→「自動」→「設定を適用」で戻せます。
+統計で受信が `Worker`、描画が `Worker Canvas2D` なら既定の経路です。手動で WebGL2 を選んだ場合、 `renderer` が `WebGL2 Worker` なら専用 Worker、`WebGL2` ならメインスレッドで描画しています。非対応時や描画失敗時は `Canvas2D` に変わります。以前「WebGL2」などを保存した人は、歯車から「WSS 描画」→「自動」→「設定を適用」で戻せます。
 
 [同じ開発版での比較](Latency.md) では、動く場面で Worker Canvas2D の入力遅延の中央値が最も短く、通常の Canvas2D は画面更新の間隔が最も安定しました。WebGPU 用の設定も有効にした別の比較では、WebGL2 の P95 が最も短い結果です。端末やブラウザによって順位は変わります。Canvas2D でも GPU が使われる場合があります。
 
@@ -24,9 +24,9 @@ WebGPU は映像をテクスチャとして取り込み、GPU に描画を指示
 
 |WSS 描画|低遅延モードで行う処理|試す場面|
 |---|---|---|
-|自動 / WebGL2|メインで受信・復号し、対応時は描画 Worker に 1 枚ずつ渡す|既定。WebGL2 を使えないときは Canvas2D に切り替える|
+|WebGL2|メインで受信・復号し、対応時は描画 Worker に 1 枚ずつ渡す|WebGL2 を使えないときは Canvas2D に切り替える|
 |Canvas2D|メインスレッドで受信・復号・直接描画|Worker が重い場合。対応時は desynchronized を要求|
-|Worker|専用 Worker で映像 WebSocket・WebCodecs 復号・OffscreenCanvas 2D 描画|UI や入力処理と映像処理を分離したい場合|
+|自動 / Worker|専用 Worker で映像 WebSocket・WebCodecs 復号・OffscreenCanvas 2D 描画|既定。UI や入力処理と映像処理を分離したい場合|
 |WebGPU|同じ Worker で VideoFrame を importExternalTexture に渡して描画。GPU の処理待ちは最大 2 枚|対応する端末での比較用。失敗時は Worker Canvas2D、次に通常の Canvas2D を試す|
 |負荷に応じて切替|Canvas2D の描画と待ちの合計が 1 フレームの半分を繰り返し超えたら Worker へ移す|最初は通常の Canvas2D を使い、操作の引っ掛かりを避けたい場合|
 

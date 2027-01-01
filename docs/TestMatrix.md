@@ -20,7 +20,7 @@
 |---|---|---|
 |X11|Xvfb に対する XDamage / XShm、SSSE3 色変換、H.264 の 720p60 → 540p60、Opus の 10 / 20 ms、入力解除|実ゲームのフレームレート、NVENC / VAAPI と CPU の比較|
 |Wayland|合成映像で x264enc の配信中の帯域変更と FFmpeg 復号|GNOME / KDE のポータル許可、実画面・音声・入力|
-|ブラウザ|既定の WebGL2 Worker と Canvas2D への自動切り替え、映像受信用 Worker 異常後の新しい配信と入力解除、WebRTC / WSS 復帰、ソフトウェア WebGPU。[方式別の遅延](Latency.md)|GPU の実コピーと表示完了、HEVC、実機での高リフレッシュレート|
+|ブラウザ|既定の Worker Canvas2D、手動の WebGL2 Worker と Canvas2D への自動切り替え、映像受信用 Worker 異常後の新しい配信と入力解除、WebRTC / WSS 復帰、ソフトウェア WebGPU。[方式別の遅延](Latency.md)|GPU の実コピーと表示完了、HEVC、実機での高リフレッシュレート|
 |デスクトップ|CPU / SDL2 の WSS と WebRTC、GPU 未検出時の代替処理、Windows DLL のクロスビルド|Windows D3D11VA と Linux VAAPI の直接表示、各 GPU の切断復旧、XInput の実機操作と振動|
 
 ## 実機確認の記入欄
@@ -31,7 +31,7 @@
 |Windows / Linux / Android Chromium|各 3 codec × 2 経路を固定し video の実受信と stats の一致、音、入力、タッチ、回転、全画面を確認|未実施|
 |Safari / Firefox / Server|能力判定と非対応時の案内を確認|未保証|
 |Kestrel WSS|プロキシ有無、映像断、接続競合、失効、WS 分割、入力中の再構成、古い世代の拒否|単体と HTTPS のみ実施|
-|WebGL2|GPU あり・なし、context loss 後の Canvas 再作成、色とレンジ、拡縮を比較|仮想環境で既定起動、WebGL2 非対応、初期化失敗、描画 Worker 異常後の Canvas2D 継続を確認。実 GPU の context loss と色は未確認|
+|WebGL2|GPU あり・なし、context loss 後の Canvas 再作成、色とレンジ、拡縮を比較|仮想環境で起動、WebGL2 非対応、初期化失敗、描画 Worker 異常後の Canvas2D 継続を確認。実 GPU の context loss と色は未確認|
 |WebRTC|直接 UDP、TURN、UDP 遮断、PLI、NACK、ロス、再接続と入力解除|合成 TURN と無映像のみ実施|
 |HID|署名確認、導入、joy.cpl、SDL3、Godot、パイプ切断・ホスト終了時の中立化|Fake のみ実施|
 |ヘッドレス|RDP を切断し画面と入力の継続、画面消失・ロック時の安全停止を確認|未実施|

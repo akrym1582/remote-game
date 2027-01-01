@@ -20,7 +20,7 @@ test("host and profile persistence", async ({ page }) => {
   await page.getByLabel("接続先名").fill("desk");
   await page.getByTitle("保存", { exact: true }).click();
   await page.getByRole("button", { name: "設定", exact: true }).click();
-  await expect(page.getByText(/WebGL2 を優先/)).toBeVisible();
+  await expect(page.getByText(/Worker Canvas2D/)).toBeVisible();
   await page.getByText("低帯域").click();
   await page.getByText("設定を適用").click();
   await page.reload();
@@ -170,23 +170,18 @@ for (const codec of ["AV1", "H264", "H265"])
                 mode,
                 codec,
                 stable,
+                renderer: mode === "WSS" && codec === "H264" && !stable ? "WebGL2" : "自動",
                 audio: true,
                 retry: false,
               }),
             ),
           { mode, codec, stable: !!process.env.RG_STABLE },
         );
-        // Simulate a browser without OffscreenCanvas transfer or WebGL2.
+        // Page WebSocket mocks require the main-thread fallback.
         if (mode === "WSS" && codec !== "H264" && !process.env.RG_STABLE)
           await page.addInitScript(() => {
             Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
               value: undefined,
-            });
-            const canvas = HTMLCanvasElement.prototype;
-            canvas.getContext = new Proxy(canvas.getContext, {
-              apply(target, receiver, args) {
-                return args[0] === "webgl2" ? null : Reflect.apply(target, receiver, args);
-              },
             });
           });
         // The fixture consists of independent keyframes. Inject one backlog
@@ -238,7 +233,7 @@ for (const codec of ["AV1", "H264", "H265"])
             // socket and decoder alive. A failed initialization also uses 2D.
             const before = await page.evaluate(() => {
               const worker = (window as typeof window & { glWorker?: Worker }).glWorker;
-              if (!worker) throw Error("Default WebGL2 Worker was not created");
+              if (!worker) throw Error("WebGL2 Worker was not created");
               const stats = JSON.parse(document.querySelector("pre")!.textContent!);
               worker.dispatchEvent(new ErrorEvent("error", { cancelable: true }));
               return stats.drawSamples;
@@ -256,7 +251,7 @@ for (const codec of ["AV1", "H264", "H265"])
             .locator("label")
             .filter({ hasText: "WSS 描画" })
             .locator("select")
-            .selectOption(process.env.RG_STABLE ? "Canvas2D" : "WebGL2");
+            .selectOption(process.env.RG_STABLE || overload ? "Canvas2D" : "WebGL2");
           await page.getByText("設定を適用").click();
           await page.getByTitle("統計").click();
           await expect.poll(() => original!.evaluate((canvas) => canvas.isConnected)).toBe(false);
@@ -290,8 +285,12 @@ test("RTC no media falls back to WSS once with the same codec", async ({ page })
       if (m === "c") ws.send('{"ready":true,"hid":false}');
     }),
   );
-  // Default WebGL2 receives on the page and spends the video ticket once.
-  // tests/linux_rtc.cjs separately checks the optional Worker-owned socket.
+  // Force the main-thread fallback so the page mock sees the video ticket.
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
+      value: undefined,
+    });
+  });
   let videoTickets = 0;
   await page.routeWebSocket("**/api/ws/video", (ws) => {
     ws.onMessage((m) => {

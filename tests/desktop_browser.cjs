@@ -79,12 +79,12 @@ const fs = require("node:fs");
           // Older builds also used either Canvas2D path. Record the actual
           // renderer, and require the draw Worker when testing WebGL2 itself.
           if (strictGL) return stats.renderer === "WebGL2 Worker" && stats.videoReceive === "Main";
-          if (noGL) return stats.renderer?.startsWith("Canvas2D") && stats.videoReceive === "Main";
+          if (direct) return stats.renderer === "Worker Canvas2D" && stats.videoReceive === "Worker";
           return /^(WebGL2( Worker)?|Canvas2D( \(desynchronized\))?|Worker Canvas2D)$/.test(stats.renderer);
         }
         if (choice === "WebGPU") return (stats.renderer === "Worker WebGPU" && (!direct || stats.videoReceive === "Worker")) ||
             (!strictGPU && /Canvas2D/.test(stats.renderer));
-        if (choice === "WebGL2") return stats.renderer === "WebGL2 Worker";
+        if (choice === "WebGL2") return noGL ? stats.renderer?.startsWith("Canvas2D") && stats.videoReceive === "Main" : stats.renderer === "WebGL2 Worker";
         return stats.renderer?.startsWith("Canvas2D");
       }, {choice, mode, trackFallback, direct: process.env.CHECK_WORKER_SOCKET === "1", turn:process.env.RG_TEST_RELAY === "1",
         after:switching ? previous : 0, strictGL:process.env.REQUIRE_WEBGL2 === "1", noGL:process.env.NO_WEBGL === "1",

@@ -1,8 +1,8 @@
 import { test, expect } from "vite-plus/test";
 import { endpoint, valid, candidates, packet, codecName, defaults, wssRenderer } from "./model";
-test("WSS auto uses WebGL2 for low latency and respects explicit choices", () => {
+test("WSS auto uses Worker Canvas2D for low latency and respects explicit choices", () => {
   expect(defaults.renderer).toBe("自動");
-  expect(wssRenderer(defaults.renderer, defaults.stable)).toBe("WebGL2");
+  expect(wssRenderer(defaults.renderer, defaults.stable)).toBe("Worker");
   for (const chosen of ["Canvas2D", "WebGPU", "Worker", "WebGL2"])
     expect(wssRenderer(chosen, false)).toBe(chosen);
   expect(wssRenderer("自動", true)).toBe("自動");

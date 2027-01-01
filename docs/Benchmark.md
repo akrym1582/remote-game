@@ -25,7 +25,7 @@ Linux Chromium、WSS H.264、320×180 の合成映像、WebGL2 Worker。各 3 �
 
 ## ブラウザーの WSS 自動描画（Canvas2D を既定にした時点）
 
-この時点の低遅延モードでは WebCodecs の出力をそのまま Canvas2D に渡し、非同期描画（desynchronized）を要求しました。ブラウザーが受け入れた場合、統計に Canvas2D (desynchronized) と表示されます。現在の開発版では [WebGL2 を優先](Realtime.md) します。WebRTC の映像は引き続き video 要素で表示します。
+この時点の低遅延モードでは WebCodecs の出力をそのまま Canvas2D に渡し、非同期描画（desynchronized）を要求しました。ブラウザーが受け入れた場合、統計に Canvas2D (desynchronized) と表示されます。現在の開発版では [Worker Canvas2D を優先](Realtime.md) します。WebRTC の映像は引き続き video 要素で表示します。
 
 [測定データ](results/web-draw.csv)。Linux ホストと Chromium 156 の Xvfb を同一環境で分け、720p、WSS、H.264、目標 4 Mbps、音声オフで比較しました。旧版は 9684c5e の Web を使用し、ホストは同一バイナリです。各 fps で旧→新→新→旧の順に起動し、各回 4 件のウォームアップ後に 25 件、各条件 50 件を計測しました。P95 は昇順 48 件目です。60 fps の新版は描画方式とデコーダー初期化を変更した段階、30 fps はマウス最適化も含むビルドです。
 
@@ -95,7 +95,7 @@ python3 tests/compare_latency.py \
 
 ### 途中版と PR #10 の比較
 
-旧版 `24fb922` と配信処理を見直した `bcaa335` を交互に起動しました。両方ともこの時点のホストと付属 Web、または同時点のデスクトップを組み合わせています。途中版は「自動」で Worker Canvas2D を使いました。現在の **WebGL2 優先に変更する前** の比較です。
+旧版 `24fb922` と配信処理を見直した `bcaa335` を交互に起動しました。両方ともこの時点のホストと付属 Web、または同時点のデスクトップを組み合わせています。途中版は「自動」で Worker Canvas2D を使いました。WebGL2 を一時的に既定にする前 の比較です。
 
 [入力から表示までの 4,800 件](results/realtime.csv) ・ [96 起動の統計](results/realtime-stages.csv)。1 行は各版 200 件です。左が旧版、右が途中版で、単位は ms です。
 
@@ -160,7 +160,7 @@ python3 tests/compare_latency.py \
 python3 tests/latency_summary.py < latency.csv
 ```
 
-新しい版の「自動」で必ず WebGL2 Worker が動くことを調べる場合は `--require-webgl2` を加えます。Canvas2D へ切り替わった場合は測定を停止します。診断ファイル名には未使用の名前を指定します。GitHub Actions の Latency comparison も同じスクリプトを使います。PR 用の少数標本は動作確認に使います。
+現在は「自動」で Worker Canvas2D と Worker 受信を検査します。過去の版の「自動」で必ず WebGL2 Worker が動くことを調べる場合は `--require-webgl2` を加えます。Canvas2D へ切り替わった場合は測定を停止します。診断ファイル名には未使用の名前を指定します。GitHub Actions の Latency comparison も同じスクリプトを使います。PR 用の少数標本は動作確認に使います。
 
 Playwright 1.66 は画面を表示する Chromium でも SwiftShader による WebGL を許可します。WebGPU 用の追加オプションを付けない場合も、市販 PC のブラウザと同じ条件ではありません。`NO_SWIFTSHADER_OPT_IN=1` を付けると、テスト起動時のこの指定を外して自動選択の結果を確認できます。普段のブラウザにテスト用のオプションを付ける必要はありません。
 
