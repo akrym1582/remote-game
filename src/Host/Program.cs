@@ -5,6 +5,22 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 
 if (OperatingSystem.IsWindows() && args is ["pad-broker", var sid]) { await PadPipe.Serve(sid); return; }
+if (OperatingSystem.IsWindows() && args is ["check-ffmpeg"])
+{
+    try
+    {
+        if (!Capture.HasFfmpegCapture())
+            throw new InvalidOperationException("FFmpeg must provide ddagrab, h264_nvenc and h264_amf.");
+        Console.WriteLine("FFmpeg capture and H.264 encoder modules are available.");
+    }
+    catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or
+        BadImageFormatException or InvalidOperationException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
 var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteGame", "password.hash");
 var hasher = new PasswordHasher<string>();
 if (args is ["password"])

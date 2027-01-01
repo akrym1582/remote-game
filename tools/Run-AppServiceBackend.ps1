@@ -19,10 +19,13 @@ if ($CreateCertificate) {
  return
 }
 if ($certs.Count -ne 1) {throw 'Create one certificate with -CreateCertificate first.'}
-if (!(Test-Path "$FFmpeg/bin/avcodec-62.dll")) {throw 'Set FFMPEG to FFmpeg 8 shared runtime directory'}
+$bundled = Test-Path (Join-Path $Directory 'avfilter-11.dll')
+if (!$bundled -and (!$FFmpeg -or !(Test-Path "$FFmpeg/bin/avfilter-11.dll"))) {
+    throw 'Use a bundled host or set FFMPEG to the FFmpeg 8 shared directory'
+}
 Push-Location $Directory
 $old=$env:Path
 try {
- $env:Path="$FFmpeg/bin;$old"
+ if (!$bundled) { $env:Path="$FFmpeg/bin;$old" }
  & .\Host.exe "--urls=https://${PrivateIp}:7444" "--Origin=$($Origin.GetLeftPart('Authority'))" "--Kestrel:Certificates:Default:Subject=$subject" --Kestrel:Certificates:Default:Store=My --Kestrel:Certificates:Default:Location=CurrentUser --Kestrel:Certificates:Default:AllowInvalid=true
 } finally { $env:Path=$old; Pop-Location }
