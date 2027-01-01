@@ -264,16 +264,26 @@ test("RTC no media falls back to WSS once with the same codec", async ({ page })
       if (m === "c") ws.send('{"ready":true,"hid":false}');
     }),
   );
-  await page.routeWebSocket("**/api/ws/video", () => {});
+  // page.routeWebSocket only handles page sockets. Keep this transport test
+  // on the page and verify that the video ticket is consumed exactly once.
+  // tests/linux_rtc.cjs checks the default Worker against a real WSS host.
+  let videoTickets = 0;
+  await page.routeWebSocket("**/api/ws/video", (ws) => {
+    ws.onMessage((m) => {
+      if (m === "v") videoTickets++;
+    });
+  });
   await page.evaluate(() =>
     localStorage.setItem(
       "rg.1.settings",
-      JSON.stringify({ codec: "AV1", timeout: 5, audio: false }),
+      JSON.stringify({ codec: "AV1", timeout: 5, audio: false, renderer: "Canvas2D" }),
     ),
   );
   await page.reload();
   await page.getByLabel("パスワード").fill("fixture");
   await page.getByRole("button", { name: "接続する" }).click();
   await expect.poll(() => history, { timeout: 16000 }).toEqual(["RTCAV1", "WSSAV1"]);
+  await expect.poll(() => videoTickets).toBe(1);
   await page.getByTitle("切断").click();
+  expect(history).toEqual(["RTCAV1", "WSSAV1"]);
 });

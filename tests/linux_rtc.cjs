@@ -87,6 +87,11 @@ const fs = require("node:fs");
         stats.renderFPS > 0 && stats.audioFrames > 0;
     }, null, {timeout: 20000});
     await playing();
+    if (attempts !== stopped + 1) throw Error("Unexpected WSS retry at startup");
+    await page.waitForFunction(() => {
+      const stats = JSON.parse(document.querySelector("pre").textContent);
+      return stats.videoReceive === "Worker" && stats.renderer === "Worker Canvas2D";
+    });
     await page.evaluate(() => {
       window.oldGeneration = JSON.parse(document.querySelector("pre").textContent).generation;
       window.controlSocket.onmessage = null;
