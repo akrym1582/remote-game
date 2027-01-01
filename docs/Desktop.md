@@ -33,6 +33,16 @@ desktop.5の新しいオプションは [低遅延の設定と統計](Realtime.m
 |`--pad` / `--xinput`|SDL2 か Windows 用 XInput を 1 つ選択。XInput は描画処理とは別に読み取る|
 
 
+## 通信方式の自動選択（開発版）
+
+Windows x64 と Linux x64 共通です。通信方式のオプションを付けずに H.264 で起動すると、Pion の ICE で WebRTC の直接接続と、ホストが設定した TURN 中継を試します。候補の選定では直接接続を優先します。端末に出る `Transport: WebRTC (Direct)`、`Transport: WebRTC (TURN)`、`Transport: WSS` で使われた方式を確認できます。
+
+- WebRTC の受信プロセスを起動できない、映像が届かない、または配信が途絶えた場合は、同じログインで一度 WSS に切り替えます。切り替え後は映像のウィンドウをクリックして入力を再開してください。
+- `--rtc` は WebRTC 固定、`--wss` は WSS 固定です。AV1 / HEVC を指定した場合は WSS を使います。`--auto` は帯域調整の指定です。
+- TURN は [ホスト側の ICE 設定](AzureSetup.md) が必要です。通常の HTTPS/WSS の接続先と証明書は WebRTC でも使います。
+
+公開中の desktop.5 は WSS が既定で、WebRTC を使うには `--rtc` が必要です。
+
 ## 旧版 desktop.3 で WebRTC と NVIDIA GPU を試す
 
 初版 v0.1.0-desktop.1 は WSS と CPU 専用です。新しい ZIP（receiver と receiver.exe を同梱）で試してください。Linux で実行権限が外れているときは展開先で `chmod +x receiver` を実行します。

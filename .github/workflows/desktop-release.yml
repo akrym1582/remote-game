@@ -65,4 +65,4 @@ jobs:
             --title "Remote Game $TAG | .NET 10 デスクトップクライアント" \
             --notes "Assets の **remote-game-desktop.zip** を展開し、Desktop.md を開いてください。[起動手順](https://github.com/$GH_REPO/blob/$TAG/docs/Desktop.md) ・ [方式別の遅延](https://github.com/$GH_REPO/blob/$TAG/docs/Latency.md)
 
-          操作端末用の試験版です。ホスト、.NET 10 Runtime x64、SDL2、FFmpeg 6〜8 shared が必要です。既定は WSS と CPU 復号です。WebRTC、90 / 120 fps、GPU 直接表示と XInput は Realtime.md を参照してください。Linux 仮想環境で CPU 再生を確認しました。実 GPU と Windows 実機は未検証です。"
+          操作端末用の試験版です。ホスト、.NET 10 Runtime x64、SDL2、FFmpeg 6〜8 shared が必要です。H.264 では WebRTC の直接接続または TURN 中継を試し、映像を受信できない場合は WSS に切り替えます。既定は CPU 復号です。WebRTC、90 / 120 fps、GPU 直接表示と XInput は Realtime.md を参照してください。Linux 仮想環境で CPU 再生を確認しました。実 GPU と Windows 実機は未検証です。"

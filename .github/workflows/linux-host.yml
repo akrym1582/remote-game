@@ -83,6 +83,7 @@ jobs:
           WEB_ONLY=1 CHECK_WORKER_SOCKET=1 SWITCH_RENDERER=1 RENDERER=Worker FPS=90 SAMPLES=3 python3 tests/desktop_latency.py
           (cd src/Rtc && go build -o ../Desktop/bin/Release/net10.0/receiver ./cmd/receiver)
           RTC_LOCAL_TEST=1 DESKTOP_ONLY=1 FPS=120 RTC=1 GPU=1 SAMPLES=3 python3 tests/desktop_latency.py
+          bash tests/desktop_routes.sh
       - name: Verify and checksum the archive
         working-directory: artifacts
         run: |

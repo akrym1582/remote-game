@@ -5,6 +5,9 @@ static class Native
     const string SDL = "SDL2";
     public static void Load()
     {
+        // SDL can restart after a transport change. The native bindings
+        // belong to the desktop process and their resolver is registered once.
+        if (Codec != 0) return;
         if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("x64 required");
         NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, assembly, search) =>

@@ -121,17 +121,24 @@ func main() {
 	signal.Ignore(os.Interrupt)
 	in := json.NewDecoder(os.Stdin)
 	var cfg struct {
-		Ice   []webrtc.ICEServer
-		Audio bool
+		Ice         []webrtc.ICEServer
+		Audio       bool
+		ReportRoute bool
 	}
 	check(in.Decode(&cfg))
 	var engine webrtc.SettingEngine
+	engine.SetICETimeouts(4*time.Second, 4*time.Second, 2*time.Second)
 	engine.SetSrflxAcceptanceMinWait(150 * time.Millisecond)
 	engine.SetPrflxAcceptanceMinWait(300 * time.Millisecond)
 	engine.SetIncludeLoopbackCandidate(os.Getenv("RTC_LOCAL_TEST") == "1")
 	pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(engine)).NewPeerConnection(webrtc.Configuration{ICEServers: cfg.Ice})
 	check(err)
 	defer pc.Close()
+	pc.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
+		if state == webrtc.ICEConnectionStateFailed {
+			os.Exit(1) // End the pipe so the desktop can leave the failed session.
+		}
+	})
 	add := func(kind webrtc.RTPCodecType, mime string) {
 		t, e := pc.AddTransceiverFromKind(kind, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly})
 		check(e)
@@ -147,7 +154,27 @@ func main() {
 	if cfg.Audio {
 		add(webrtc.RTPCodecTypeAudio, webrtc.MimeTypeOpus)
 	}
-	pc.OnTrack(func(t *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { receive(pc, t) })
+	pc.OnTrack(func(t *webrtc.TrackRemote, r *webrtc.RTPReceiver) {
+		if cfg.ReportRoute && t.Kind() == webrtc.RTPCodecTypeVideo {
+			ice := r.Transport().ICETransport()
+			// Report only the path type. Candidate addresses stay inside ICE.
+			report := func(pair *webrtc.ICECandidatePair) {
+				if pair == nil {
+					return
+				}
+				route := byte(1)
+				if pair.Local.Typ == webrtc.ICECandidateTypeRelay || pair.Remote.Typ == webrtc.ICECandidateTypeRelay {
+					route = 2
+				}
+				write(3, []byte{route})
+			}
+			ice.OnSelectedCandidatePairChange(report)
+			if pair, err := ice.GetSelectedCandidatePair(); err == nil {
+				report(pair)
+			}
+		}
+		receive(pc, t)
+	})
 	offer, err := pc.CreateOffer(nil)
 	check(err)
 	gathered := webrtc.GatheringCompletePromise(pc)

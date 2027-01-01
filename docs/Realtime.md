@@ -42,7 +42,7 @@ WebGPU は映像をテクスチャとして取り込み、GPU に描画を指示
 
 ## .NET 10 デスクトップで試す
 
-配布フォルダーを開き、URL を置き換えます。パスワードは画面に求められたときだけ入力します。
+配布フォルダーを開き、URL を置き換えます。パスワードは画面に求められたときだけ入力します。開発版の WebRTC 直結・TURN・WSS の選択は [デスクトップの通信方式](Desktop.md#通信方式の自動選択開発版) を参照してください。
 
 ```sh
 dotnet RemoteGame.Desktop.dll https://game.example.com:7443 --60fps --gpu --stats

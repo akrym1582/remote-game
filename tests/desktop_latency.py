@@ -105,18 +105,52 @@ def measure(client, run):
         command.append("--stats")
     if client == "desktop" and os.getenv("PAD") == "1":
         command.append("--pad")
-    if client == "desktop" and os.getenv("RTC") == "1":
-        command.append("--rtc")
+    if client == "desktop":
+        transport = os.getenv("DESKTOP_TRANSPORT", "rtc" if os.getenv("RTC") == "1" else "wss")
+        if transport == "rtc":
+            command.append("--rtc")
+        elif transport == "wss":
+            # Older WSS baselines predate the transport flag and default to WSS.
+            help_text = sp.run(["dotnet", desktop], capture_output=True, check=False, timeout=10)
+            if b"--wss" in help_text.stderr:
+                command.append("--wss")
+        elif transport != "auto":
+            raise ValueError("Invalid DESKTOP_TRANSPORT")
     if client == "desktop" and os.getenv("GPU") == "1":
         command.append("--gpu")
     if client == "desktop" and os.getenv("FPS", "30") != "30":
         command.append("--" + os.environ["FPS"] + "fps")
-    with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, start_new_session=True) as app:
+    expected_route = os.getenv("EXPECT_DESKTOP_ROUTE") if client == "desktop" else None
+    with sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE,
+                  stderr=sp.PIPE if expected_route else None, start_new_session=True) as app:
         try:
             app.stdin.write(sys.stdin.buffer.read())
             app.stdin.close()
             if client == "web" and app.stdout.readline().strip() != b"READY":
                 raise RuntimeError("Chromium startup")
+            if expected_route:
+                deadline = time.monotonic() + 25
+                output = bytearray()
+                while time.monotonic() < deadline:
+                    if not select.select([app.stderr], [], [], max(0, deadline - time.monotonic()))[0]:
+                        break
+                    chunk = os.read(app.stderr.fileno(), 4096)
+                    if not chunk:
+                        break
+                    output.extend(chunk)
+                    lines = output.splitlines()
+                    if f"Transport: {expected_route}".encode() in lines:
+                        if os.getenv("EXPECT_DESKTOP_FALLBACK") == "1" and not any(
+                            line.startswith(b"WebRTC unavailable. Switching to WSS.") for line in lines
+                        ):
+                            raise RuntimeError("WSS started without attempting WebRTC")
+                        prior_route = os.getenv("EXPECT_DESKTOP_PRIOR_ROUTE")
+                        if prior_route and f"Transport: {prior_route}".encode() not in lines:
+                            raise RuntimeError(f"Desktop did not first use {prior_route}")
+                        break
+                if f"Transport: {expected_route}".encode() not in output.splitlines():
+                    raise RuntimeError(f"Desktop did not start on {expected_route}: {output.decode(errors='replace')}")
+                print(f"Desktop selected {expected_route}", file=sys.stderr)
             time.sleep(4)
             xt.XTestFakeMotionEvent(d, -1, 640, 360, 0)
             for state in (1, 0):
