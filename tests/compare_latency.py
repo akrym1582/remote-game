@@ -15,6 +15,8 @@ for version in ("old", "new"):
     parser.add_argument(f"--{version}-desktop", type=Path, required=True)
 parser.add_argument("--samples", type=int, default=25)
 parser.add_argument("--rounds", type=int, default=1)
+parser.add_argument("--require-webgl2", action="store_true",
+                    help="Fail if the new web-auto build falls back from WebGL2 Worker")
 parser.add_argument("--diagnostics", type=Path, help="Optional numeric final snapshot per launch")
 parser.add_argument("--fps", type=int, choices=(30, 60, 90, 120), default=60)
 parser.add_argument("--profiles", choices=("web-auto", "web", "worker", "desktop", "web-rtc", "desktop-rtc"),
@@ -33,11 +35,12 @@ fields = ["renderFPS", "meanRenderFPS", "grabP95", "encodeP95", "readP95", "send
           "decodeP95", "drawP95", "rtcIntervalP95", "jitterBufferMs", "drops"]
 if args.diagnostics:
     with args.diagnostics.open("x", newline="") as f:
-        csv.writer(f, lineterminator="\n").writerow(["launch", "version", "scene", "profile", "fps", "seed", *fields])
+        csv.writer(f, lineterminator="\n").writerow(["launch", "version", "scene", "profile", "fps", "seed", *fields, "renderer"])
 
 
 def diagnostics(log):
-    # Only allow numeric metrics. No screen, input, network, device or session identifiers.
+    # Only allow numeric metrics and known render paths. No screen, input,
+    # network, device or session identifiers.
     for line in reversed(log.splitlines()):
         if not line.startswith("{"):
             continue
@@ -54,8 +57,12 @@ def diagnostics(log):
                 point[key+"P95"] = (point[key+"Ms"] or {}).get("P95")
         if "skipped" in point:
             point["drops"] = point["skipped"]
-        return [x if type(x) in (float, int) and math.isfinite(x) else "" for x in map(point.get, fields)]
-    return [""] * len(fields)
+        renderer = point.get("renderer", "")
+        known = ("WebGL2 Worker", "WebGL2", "Canvas2D", "Canvas2D (desynchronized)",
+                 "Worker Canvas2D", "Worker WebGPU", "video compositor")
+        numbers = [x if type(x) in (float, int) and math.isfinite(x) else "" for x in map(point.get, fields)]
+        return [*numbers, renderer if renderer in known else ""]
+    return [""] * (len(fields)+1)
 
 
 launch = 0
@@ -71,6 +78,7 @@ for scene in args.scenes:
                 seed = 42 + cycle * 2 + index // 2
                 print(f"Launch {launch} {scene} {profile} {version} seed {seed}", file=sys.stderr)
                 env = dict(os.environ, RTC=str(int(profile.endswith("-rtc"))),
+                           REQUIRE_WEBGL2=str(int(args.require_webgl2 and version == "new" and profile == "web-auto")),
                            RG_TEST_RELAY=str(int(profile == "web-rtc")), CHECK_WORKER_SOCKET=str(int(version == "new")),
                            PAD="0", GPU="0", STAGES=str(int(client == "web" or version == "new")),
                            SAMPLES=str(args.samples), FPS=str(args.fps), LATENCY_SEED=str(seed),

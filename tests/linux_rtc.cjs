@@ -70,9 +70,10 @@ const fs = require("node:fs");
     await page.waitForTimeout(1200);
     if (attempts !== stopped) throw Error("Reconnect after manual stop");
 
+    // Explicitly select Worker Canvas2D so the Worker owns the video socket.
     // Keep media and outgoing pings flowing, suppress only inbound control replies.
     await page.evaluate(() => localStorage.setItem("rg.1.settings", JSON.stringify({
-      mode: "WSS", height: 720, fps: 30, audio: true, retry: true,
+      mode: "WSS", renderer: "Worker", height: 720, fps: 30, audio: true, retry: true,
       auto:true, target:4, min:2, max:6, adaptiveResolution:true,
     })));
     await page.reload();

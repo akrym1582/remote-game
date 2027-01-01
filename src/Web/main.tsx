@@ -200,7 +200,7 @@ function Config({
           "負荷に応じて切替",
         ])}
         {s.mode !== "RTC" && !s.stable && s.renderer === "自動" && (
-          <p className="hint">Worker Canvas2D を優先し、非対応時は通常の Canvas2D を使います。</p>
+          <p className="hint">WebGL2 を優先し、使えないときは Canvas2D に切り替えます。</p>
         )}
         {field("fit", "画面表示", ["contain", "cover"])}
         {field("stable", "安定性優先")}

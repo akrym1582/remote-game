@@ -52,7 +52,7 @@ pactl list short sources
 - 起動時に XDamage・XFixes・MIT-SHM や対応する FFmpeg の共有ライブラリが使えない場合は、従来の FFmpeg コマンドに戻ります。`--encoder x264` でこの経路を選択できます。統計の gpu に実際の経路が表示されます。
 - X11 で GPU 圧縮を明示的に試す場合は、起動時に `./Run-LinuxHost.sh --encoder nvenc --urls=https://localhost:7443` を実行します。VAAPI は `nvenc` を `vaapi` に置き換えます。対応 FFmpeg、ドライバーと実行ユーザーのデバイス権限が必要です。VAAPI は /dev/dri/renderD128 を使います。X11 の画像取得と GPU への転送があります。失敗時は `auto` に戻してください。
 - 540p / 720p / 1080p と 30 / 60 / 90 / 120 fps を選択できます。自動調整では X11 は帯域と解像度、Wayland は帯域を変更します。Wayland は許可された PipeWire の画面と GStreamer x264enc を使用します。
-- 低遅延の WSS では映像受信・復号・Canvas2D 描画を Worker に任せます。WebRTC の場合はブラウザが映像を表示します。
+- 低遅延の WSS では「WSS 描画」の「自動」で WebGL2 を優先します。対応ブラウザでは Worker が描画し、WebGL2 が使えない場合は Canvas2D に切り替えます。WebRTC の場合はブラウザの video 要素で再生します。
 
 ## 4. 確認する
 

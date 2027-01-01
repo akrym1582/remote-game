@@ -7,6 +7,8 @@ const fs = require("node:fs");
     // Optional software GPU test only, in a disposable browser on localhost.
     // Apply the same switches to every arm of a renderer comparison.
     args: ["--allow-loopback-in-peer-connection", "--window-position=0,0", "--window-size=1280,720",
+      ...(process.env.NO_WEBGL === "1" ? ["--disable-webgl"] : []),
+      ...(process.env.SOFTWARE_WEBGL === "1" ? ["--enable-unsafe-swiftshader"] : []),
       ...(process.env.SOFTWARE_WEBGPU === "1" ?
         ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu", "--enable-gpu-rasterization"] : [])],
   });
@@ -41,10 +43,10 @@ const fs = require("node:fs");
         s.audio || s.auto || s.target !== 4) throw Error("Unexpected Web settings");
     await page.getByTitle("入力を開始").click();
 
-    let previous = 0, generation;
+    let previous = 0, generation, activeRenderer;
     async function verify(choice, switching = false) {
       await page.getByTitle("統計").click();
-      await page.waitForFunction(({choice, mode, direct, baseline, turn, after, strictGPU}) => {
+      await page.waitForFunction(({choice, mode, direct, turn, after, strictGPU, strictGL, noGL}) => {
         const pre = document.querySelector("pre");
         if (!pre) return false;
         const stats = JSON.parse(pre.textContent);
@@ -53,14 +55,19 @@ const fs = require("node:fs");
         if (direct && (!(stats.rendererVersion > after) ||
             stats.presentedVersion !== stats.rendererVersion)) return false;
         if (choice === "Worker") return stats.renderer === "Worker Canvas2D" && (!direct || stats.videoReceive === "Worker");
-        if (choice === "自動") return baseline ? /Canvas2D/.test(stats.renderer) :
-            stats.renderer === "Worker Canvas2D" && stats.videoReceive === "Worker";
+        if (choice === "自動") {
+          // Older builds also used either Canvas2D path. Record the actual
+          // renderer, and require the draw Worker when testing WebGL2 itself.
+          if (strictGL) return stats.renderer === "WebGL2 Worker" && stats.videoReceive === "Main";
+          if (noGL) return stats.renderer?.startsWith("Canvas2D") && stats.videoReceive === "Main";
+          return /^(WebGL2( Worker)?|Canvas2D( \(desynchronized\))?|Worker Canvas2D)$/.test(stats.renderer);
+        }
         if (choice === "WebGPU") return (stats.renderer === "Worker WebGPU" && (!direct || stats.videoReceive === "Worker")) ||
             (!strictGPU && /Canvas2D/.test(stats.renderer));
-        if (choice === "WebGL2") return stats.renderer?.startsWith("WebGL2");
+        if (choice === "WebGL2") return stats.renderer === "WebGL2 Worker";
         return stats.renderer?.startsWith("Canvas2D");
       }, {choice, mode, direct: process.env.CHECK_WORKER_SOCKET === "1", turn:process.env.RG_TEST_RELAY === "1",
-        baseline:process.env.CHECK_WORKER_SOCKET === "0", after:switching ? previous : 0,
+        after:switching ? previous : 0, strictGL:process.env.REQUIRE_WEBGL2 === "1", noGL:process.env.NO_WEBGL === "1",
         strictGPU:process.env.REQUIRE_WEBGPU === "1"}, {timeout:15000}).catch(async e=>{
         console.error(await page.evaluate(()=>{
           const {mode, renderer, ice, state, route, renderFPS, generation}=JSON.parse(document.querySelector("pre")?.textContent||"{}");
@@ -70,6 +77,8 @@ const fs = require("node:fs");
       });
       const info = JSON.parse(await page.locator("pre").textContent());
       if (generation !== undefined && generation !== info.generation) throw Error("Stream restarted");
+      if (activeRenderer && !switching && activeRenderer !== info.renderer) throw Error("Renderer changed");
+      activeRenderer = info.renderer;
       generation = info.generation;
       previous = info.rendererVersion;
       if(process.env.STAGES === "1")

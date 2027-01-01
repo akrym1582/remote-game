@@ -21,9 +21,9 @@ Linux Chromium、WSS H.264、320×180 の合成映像、WebGL2 Worker。各 3 �
 - RTC の jitterBufferMs はブラウザーが報告する映像ジッターバッファー滞留時間の累積平均です。目標値 0 はヒントで、実際の遅延ゼロを保証しません。
 - 再現は Web のビルド後に src/Web で MEDIA_TEST=1 npx playwright test -g 'WSS H264' --repeat-each=3 を実行し、RG_STABLE=1 を加えて比較します。実際の入力から表示までは別途高速カメラで測ります。
 
-## ブラウザーの WSS 自動描画
+## ブラウザーの WSS 自動描画（Canvas2D を既定にした時点）
 
-低遅延モードでは WebCodecs の出力をそのまま Canvas2D に渡し、非同期描画（desynchronized）を要求します。ブラウザーが受け入れた場合、統計に Canvas2D (desynchronized) と表示されます。画面のちらつきや負荷が気になる場合は設定で「WSS 描画」を「WebGL2」に変更するか、「安定性優先」を有効にしてください。WebRTC の映像は引き続き video 要素で表示します。
+この時点の低遅延モードでは WebCodecs の出力をそのまま Canvas2D に渡し、非同期描画（desynchronized）を要求しました。ブラウザーが受け入れた場合、統計に Canvas2D (desynchronized) と表示されます。現在の開発版では [WebGL2 を優先](Realtime.md) します。WebRTC の映像は引き続き video 要素で表示します。
 
 [測定データ](results/web-draw.csv)。Linux ホストと Chromium 156 の Xvfb を同一環境で分け、720p、WSS、H.264、目標 4 Mbps、音声オフで比較しました。旧版は 9684c5e の Web を使用し、ホストは同一バイナリです。各 fps で旧→新→新→旧の順に起動し、各回 4 件のウォームアップ後に 25 件、各条件 50 件を計測しました。P95 は昇順 48 件目です。60 fps の新版は描画方式とデコーダー初期化を変更した段階、30 fps はマウス最適化も含むビルドです。
 
@@ -74,7 +74,7 @@ python3 tests/compare_latency.py \
   --new-desktop new/client/RemoteGame.Desktop.dll > comparison.csv
 ```
 
-## Worker 既定化と配信処理の見直し
+## WSS 描画方式と配信処理の見直し
 
 [設定と統計の見方](Realtime.md)。比較元は PR #10 の `24fb922` です。配布版 desktop.3 / linux.3 からの差とは異なります。
 
@@ -92,7 +92,7 @@ python3 tests/compare_latency.py \
 |Worker WebGPU|178.76 / 301.09 / 324.99|302.69 / 572.91 / 739.92|9.1|
 
 - 描画 fps は各起動で最初の描画から統計取得時までの平均値を求めた後、4 起動の中央値を掲載しています。ブラウザへ描画を渡す頻度であり、物理モニターの更新回数とは差があります。CSV の meanRenderFPS と drops は同じ起動内の各行に共通です。
-- この条件では通常の Canvas2D が両画面で中央値最小です。動きのあるときの WebGL2 との差は 0.2 ms で、測定の揺れを考えると優劣を断定できません。Worker は描画の頻度を保てても表示までの待ちが増える場合があります。「自動」の Worker が重い端末では「WSS 描画」を Canvas2D に変更してください。
+- この条件では通常の Canvas2D が両画面で中央値最小です。動きのあるときの WebGL2 との差は 0.2 ms で、測定の揺れを考えると優劣を断定できません。動きのある画面で 100 ms を超えた入力は各 100 件のうち WebGL2 が 17 件、通常の Canvas2D が 22 件、Worker Canvas2D が 44 件、WebGPU が 100 件でした。WebGL2 はこの条件で遅延の P95 が最小ですが、描画頻度が低いので動きの滑らかさも別に確認します。
 - Worker Canvas2D と Worker WebGPU は同じ Worker 内で受信・復号します。通常の Canvas2D はメインで受信・復号・描画し、WebGL2 はメインで復号して Worker へ渡します。このため各方式の違いにはスレッド間の転送なども含みます。
 - SwiftShader は CPU で GPU の動作を再現します。Xvfb と同居し、ほかの処理とも CPU を共有します。実 GPU の WebGPU 性能、描画 API 単体の実行時間、通常設定のブラウザでの結果には換算できません。最初のテストで WebGPU の映像取り込みができなかった構成は通常 Canvas2D への復帰確認にのみ使いました。
 
