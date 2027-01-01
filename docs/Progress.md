@@ -167,3 +167,7 @@ Windows x64 は .NET 10・SDL2・FFmpeg の復号用 DLL、Linux x64 は .NET 10
 ## Windows ホストに FFmpeg を同梱
 
 alpha.7 のホスト ZIP に FFmpeg 8 の配信用 DLL、ライセンス、ビルド情報を含める。FFmpeg ソースは同じ Release に掲載。CI は SDK を PATH から外した状態で展開済み Host.exe の ddagrab、H.264 AMF / NVENC の登録を検査。Linux は OS の FFmpeg を使用。
+
+## App Service 経由の設定ガイド
+
+プロキシと Windows ホストの入手先、VNet 統合、Entra 認証、FFmpeg 同梱ホストの起動、初回の WSS 接続、WebRTC の経路、トラブル時の確認手順を更新。

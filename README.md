@@ -4,7 +4,7 @@
 
 > **ブラウザー版**　[最適化版 Web ZIP と Linux ホスト](https://github.com/akrym1582/remote-game/releases/tag/v0.1.0-linux.6) ｜ [導入手順](docs/LinuxHost.md)
 
-> **Azure App Service**　[導入手順とダウンロード](docs/AppService.md) から、Entra ID で保護したプロキシと VM の起動・停止画面を利用できます（検証版）。
+> **Azure App Service**　[App Service 経由で接続する手順](docs/AppService.md) を参照してください。配布物の入手、Entra ID 認証、VNet と VM の設定、動作確認まで順に案内します。
 
 > **IIS 検証版**　IIS を使う場合は [IIS 導入手順](docs/IIS.md) を参照してください。IIS プロキシは別途ビルドが必要です。
 
