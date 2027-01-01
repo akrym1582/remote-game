@@ -182,16 +182,19 @@ for (const codec of ["AV1", "H264", "H265"])
         console.log(mode, codec, await page.locator("pre").textContent());
         if (mode === "WSS") {
           await expect(page.locator("pre")).toContainText(/"drawSamples": [1-9]/);
+          if (!process.env.RG_STABLE) await expect(page.locator("pre")).toContainText("Canvas2D");
+          const original = await page.locator("canvas").elementHandle();
           await page.getByTitle("統計").click();
           await page.locator("nav button").nth(4).click();
           await page
             .locator("label")
             .filter({ hasText: "WSS 描画" })
             .locator("select")
-            .selectOption("Canvas2D");
+            .selectOption(process.env.RG_STABLE ? "Canvas2D" : "WebGL2");
           await page.getByText("設定を適用").click();
           await page.getByTitle("統計").click();
-          await expect(page.locator("pre")).toContainText("Canvas2D");
+          await expect.poll(() => original!.evaluate((canvas) => canvas.isConnected)).toBe(false);
+          await expect(page.locator("pre")).toContainText(/WebGL2|Canvas2D/);
           await expect(page.locator("pre")).toContainText(/"renderFPS": [1-9]/);
         }
       } finally {
