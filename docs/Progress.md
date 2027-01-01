@@ -113,3 +113,5 @@ Web・Linux ホストは v0.1.0-linux.3、デスクトップ版は v0.1.0-deskto
 - [新旧比較の全 4,800 件](results/realtime.csv) と [起動別統計](results/realtime-stages.csv) を追加。動く画面でデスクトップ WSS の中央値は 29.78 → 23.62 ms、WebRTC は 24.35 → 21.55 ms でした。ブラウザは設定・場面で結果が異なり、途中版の「自動」では悪化も確認しました。未応答や切り替えによる再測定は [測定手順](Benchmark.md) に記録しました。
 - [WebGL2 の予備試験](results/realtime-webgl-trial.csv) では描画中の最新フレーム保持とテクスチャ再利用などを合わせた試作で、動く画面の P95 が 94.71 → 150.12 ms になったため、試作の採用を見送りました。
 - [WebGL2 既定化後の 800 件](results/realtime-default.csv) を掲載しました。仮想環境の「自動」で、動く画面の旧版 Canvas2D → 開発版 WebGL2 は中央値 39.00 → 81.22 ms、P95 107.34 → 147.91 ms、P99 280.79 → 211.75 ms でした。Playwright の SwiftShader 許可を外すと Canvas2D で再生しました。
+- 同じ開発版で 3 方式を 6 通りの順で測り、[入力遅延 900 件](results/realtime-chromium.csv) と [可視更新間隔 6,870 件](results/realtime-intervals.csv) を集計しました。動く画面で入力遅延の中央値は Worker Canvas2D 36.15 ms、通常 Canvas2D 37.24 ms、WebGL2 Worker 74.22 ms。仮想画面の更新は順に毎秒 54.1 回、57.0 回、32.6 回でした。
+- 回帰試験は .NET 34 件、Web 単体 13 件、Playwright 6 件と安定性優先 2 件が成功し、Chromium の HEVC 受信非対応で 2 件をスキップしました。Go、CTest、Kestrel と IIS 用プロキシ、X11 のネイティブ取得と FFmpeg への切り替え、Wayland の合成映像、音声と入力の解除、再接続、解像度変更も確認しました。
